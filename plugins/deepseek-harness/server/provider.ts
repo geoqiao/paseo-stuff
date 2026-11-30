@@ -56,14 +56,18 @@ export function createDeepSeekHarnessProvider(
   const pendingConnects = new Set<Promise<ProviderConnection>>();
   let disposed = false;
   let disposePromise: Promise<void> | undefined;
+  // The ACP peer only reports the selected model's effort options. Older SDKs
+  // ignore perModelThinkingOptions and keep their existing catalog behavior.
+  const acpOptions = {
+    perModelThinkingOptions: true,
+    startupTimeoutMs: options.startupTimeoutMs,
+  };
   const delegate = runAcpProvider({
     id: PROVIDER_ID,
     label: "DeepSeek Harness",
     description: "DeepSeek Harness through its official ACP profile.",
     icon: "icon.svg",
-    ...(options.startupTimeoutMs === undefined
-      ? {}
-      : { acpOptions: { startupTimeoutMs: options.startupTimeoutMs } }),
+    acpOptions,
     connector: () => {
       const scope = storage.getStore();
       if (!scope) {
