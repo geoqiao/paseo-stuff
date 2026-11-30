@@ -1,5 +1,28 @@
 # Verification and limits
 
+## Beta.23 per-model reasoning in Paseo 0.18.1 (2026-11-30)
+
+- Typecheck, lint and all 283 tests pass with the pinned 0.11.4 SDK and the
+  no-save 0.16.2 and 0.18.1 SDKs. Paseo 0.18.1 discovers thinking choices by
+  selecting each model in the ACP catalog probe. The pinned SDK retains
+  its earlier discovery behavior.
+- On macOS arm64 with Node 24.18.0, an isolated Paseo 0.18.1 daemon installed
+  the beta.23 tarball's contents with production dependencies from its
+  shrinkwrap. The bundled web client showed **Provider default** on selecting
+  a custom model, switched to **High** and back, kept **Provider default**
+  after **Reload agent** and a page refresh, and continued the same session.
+  The final tarball, which updated a README verification detail, also passed
+  the switch, reload, refresh and continuation flow in a separate macOS
+  Paseo 0.18.1 desktop profile.
+- Official DSH 0.2.2-rc.5 sent `reasoning_effort: "high"` for the custom
+  model's explicit High choice and omitted it at Provider default. A built-in
+  DeepSeek-V4.1-Flash turn also completed at its default High. The calls went
+  to a loopback mock with synthetic credentials.
+- Paseo 0.18.1 sweeps for eligible idle agent runtimes every minute after a
+  fixed 60-minute idle period. `agents.idleRuntimeCleanup` is an on/off
+  setting. Natural idle reclamation, Windows and native mobile UI were
+  outside this check.
+
 ## Beta.22 custom model reasoning (2026-11-28)
 
 - Typecheck, lint and 283 tests pass with SDK 0.11.4 and the no-save 0.16.2

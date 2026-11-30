@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-beta.23 — 2026-11-30
+
+- Fix the reasoning picker on Paseo 0.18.1 by discovering the effort choices
+  for each DSH model. Custom models can show and select **Provider default**
+  alongside the explicit efforts they support. [#70](https://github.com/geoqiao/paseo-stuff/issues/70)
+- Typecheck, lint and all 283 tests pass with Paseo SDKs 0.11.4, 0.16.2 and
+  0.18.1.
+
 ## 0.1.0-beta.22 — 2026-11-28
 
 - Fix agent creation with custom DSH models that expose an empty provider-default

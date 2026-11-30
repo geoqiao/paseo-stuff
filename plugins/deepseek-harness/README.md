@@ -26,9 +26,9 @@ patched Paseo app is required.
 > On Paseo 0.8 to 0.10, install beta.12 instead:
 > `paseo plugin add geoqiao/paseo-stuff:plugins/deepseek-harness --ref deepseek-harness-v0.1.0-beta.12`.
 
-**Beta.22** lets you create agents with a custom DSH model at its provider
-default reasoning effort or a supported explicit effort. It also restores
-supported image attachments as standalone previews when reopening history.
+**Beta.23** fixes the reasoning picker for custom DSH models on Paseo 0.18.1.
+The picker shows each model's own choices, including **Provider default** when
+the model offers it.
 
 ## What it does
 
@@ -263,7 +263,7 @@ npm package. The `paseo-plugin.json` in the Git source retains those build steps
 To install the pinned Git prerelease instead, run:
 
 ~~~sh
-paseo plugin add git:geoqiao/paseo-stuff:plugins/deepseek-harness --ref deepseek-harness-v0.1.0-beta.22 --host <your-host>
+paseo plugin add git:geoqiao/paseo-stuff:plugins/deepseek-harness --ref deepseek-harness-v0.1.0-beta.23 --host <your-host>
 paseo plugin ls --host <your-host>
 ~~~
 
@@ -281,8 +281,9 @@ The source manifest requires `>=0.11.0`, the first release whose SDK supplies
 the resolved launch, the process helpers, provider `status()` and usage
 sources. Under Paseo's requirements contract, a minimum-only range admits
 0.11.0 and every later release, including prereleases and future breaking
-releases; it is not a promise that untested versions work. Typecheck, lint and
-all 251 tests pass with the pinned 0.11.4 SDK and the no-save 0.16.2 SDK.
+releases; it is not a promise that untested versions work. For beta.23,
+typecheck, lint and all 283 tests pass with the pinned 0.11.4 SDK and the
+no-save 0.16.2 and 0.18.1 SDKs.
 The production provider factory also passes no-inference checks against official
 DSH 0.2.2-rc.5 on Node 24.18.0 with SDK 0.16.2, including persistence reopen in a
 fresh process after an official batched append of synthetic text and Team-mode records. Real model turns ran on macOS daemons 0.11.4, 0.12.0-beta.2,
