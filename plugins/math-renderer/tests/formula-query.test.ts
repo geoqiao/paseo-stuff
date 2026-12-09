@@ -10,12 +10,14 @@ const makeClient = () => new QueryClient({ defaultOptions: { queries: { retryDel
 describe("formula query recovery", () => {
   it("finishes a completed reply containing 25 distinct formulas", async () => {
     const renderer = createMathRenderer();
-    const client = makeClient();
+    const client = new QueryClient();
+    const rpc = vi.fn(renderer.render);
     try {
       const queries = Array.from({ length: 25 }, (_, i) =>
-        formulaQuery({ ...input, tex: "x=" + i }, renderer.render));
+        formulaQuery({ ...input, tex: "x=" + i }, rpc));
       const results = await Promise.all(queries.map(query => client.fetchQuery(query)));
       expect(results.filter(result => result.ok)).toHaveLength(25);
+      expect(rpc.mock.calls.length).toBeGreaterThan(25);
     } finally { client.clear(); renderer.dispose(); }
   });
 
