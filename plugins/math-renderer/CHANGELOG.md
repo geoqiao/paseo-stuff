@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.10 — 2026-12-09
+
+- Retry transient renderer-busy responses so completed replies with more than 16 distinct formulas can finish rendering. Tap the LaTeX source of an inline formula to retry if the request still fails. [Issue #75](https://github.com/geoqiao/paseo-stuff/issues/75)
+- Typecheck, lint and 122 tests pass with Paseo SDKs 0.13.2, 0.16.2, 0.19.1 and 0.20.3. The regression test renders 25 distinct formulas in a cold renderer. Paseo Desktop 0.19.1 was outside the end-to-end verification scope.
+
 ## 0.1.0-beta.9 — 2026-11-23
 
 - Yield completed replies containing a live-UI fence recognized by GenUI 0.3.3, including `ui`, `app`, `ui.json` and `app.html`. Paseo sorts plugins by `${serverId}/${id}` and uses the first transformer that claims the reply. Yielding lets a UI plugin whose installation ID sorts after `math-renderer` render the reply. With Math Renderer alone, replies mixing formulas and live-UI fences fall back to native Markdown. Plain formula replies and streaming are unchanged. This is a temporary workaround pending transformer priority or block-level composition in [Paseo #10486](https://github.com/getpaseo/paseo/issues/10486).

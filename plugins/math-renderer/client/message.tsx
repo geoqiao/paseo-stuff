@@ -6,6 +6,7 @@ import { copyText, Markdown, ScrollView, useToast } from "@getpaseo/plugin/clien
 import { useQuery } from "@tanstack/react-query";
 import { renderInput, renderMath, type RenderInput } from "../shared/contracts";
 import { parseDocument, type Block, type Inline } from "../shared/markdown";
+import { formulaQuery } from "./formula-query";
 
 type PluginTheme = PluginHostProps["theme"];
 // The SDK exposes colors, not typography: match the host Markdown defaults
@@ -46,8 +47,7 @@ function useFormula(tex: string, theme: PluginTheme, size: number, display: bool
   };
   const valid = renderInput.safeParse(input).success;
   const query = useQuery({
-    queryKey: ["math-renderer-v2", input], queryFn: () => rpc(input),
-    enabled: valid && !source, staleTime: Infinity, gcTime: 60_000, retry: false,
+    ...formulaQuery(input, rpc), enabled: valid && !source,
   });
   return { valid, query };
 }
@@ -83,7 +83,12 @@ function InlineFormula({ tex, raw, theme }: { tex: string; raw: string; theme: P
   const [source, setSource] = useState(false);
   const { valid, query } = useFormula(tex, theme, 16, false, source);
   const result = query.data;
-  const rawView = <Text onPress={valid ? () => setSource(false) : undefined}>{raw}</Text>;
+  const canRetry = query.isError && !query.isFetching;
+  function showFormula() {
+    if (source) setSource(false);
+    else if (canRetry) void query.refetch();
+  }
+  const rawView = <Text onPress={valid ? showFormula : undefined}>{raw}</Text>;
   if (source || !result?.ok) return rawView;
   return <Text accessibilityRole="image" accessibilityLabel={"Formula: " + tex} onPress={() => setSource(true)}>
     <View style={{ width: result.width, height: result.height, transform: [{ translateY: result.depth }] }}>
