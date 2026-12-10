@@ -8,7 +8,7 @@ import "mathjax-full/js/input/tex/ams/AmsConfiguration.js";
 import "mathjax-full/js/input/tex/boldsymbol/BoldsymbolConfiguration.js";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import { wasmBase64 } from "./generated/wasm";
-import { renderInput, renderOutput, type RenderInput, type RenderOutput } from "../shared/contracts";
+import { RENDERER_BUSY, renderInput, renderOutput, type RenderInput, type RenderOutput } from "../shared/contracts";
 
 let wasmReady: Promise<void> | undefined;
 function initialize() {
@@ -50,7 +50,7 @@ export function createMathRenderer({ maxEntries = 128, maxBytes = 8_000_000 } = 
     const key = JSON.stringify(input);
     const hit = cache.get(key);
     if (hit) { cache.delete(key); cache.set(key, hit); return hit; }
-    if (pending >= 16) return failure("Renderer busy; retry this formula");
+    if (pending >= 16) return failure(RENDERER_BUSY);
     pending++;
     try {
       validateComplexity(input.tex);
