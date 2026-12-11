@@ -54,7 +54,7 @@ md.block.ruler.before("fence", "display_math", (state, start, end, silent) => {
     }
     tex = lines.join("\n");
   }
-  if (complete && !tex.trim()) return false;
+  if ((!complete && opening === "\\[") || (complete && !tex.trim())) return false;
   if (silent) return true;
   const token = state.push(complete ? "math_block" : "math_pending", "", 0);
   token.content = tex.trim();
@@ -64,18 +64,25 @@ md.block.ruler.before("fence", "display_math", (state, start, end, silent) => {
   return true;
 }, { alt: ["paragraph", "reference", "blockquote", "list"] });
 
+// In shell paths the dollar after a slash starts another variable.
+const shellVariable = /\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})/.source;
+const shellPathPattern = new RegExp(
+  `^${shellVariable}(?:/[\\w.-]+)*/${shellVariable}(?:/(?:${shellVariable}|[\\w.-]+))*`,
+);
+
 // \(...\) and $...$ inside a paragraph become inline formulas. Like Pandoc, $ needs
 // no space just inside either delimiter and no digit after the closing $, so
-// prices stay text. Display delimiters mid-paragraph and unclosed TeX keep their
-// source verbatim, which also stops Markdown from rewriting underscores in it.
+// prices stay text. Preserve complete display spans in prose and literal
+// unmatched backslash openers while letting Markdown parse what follows them.
 md.inline.ruler.before("escape", "inline_math", (state, silent) => {
   const rest = state.src.slice(state.pos);
   const open = rest.startsWith("\\(") ? "\\(" : rest.startsWith("\\[") ? "\\[" : rest.startsWith("$$") ? "$$" : rest.startsWith("$") ? "$" : null;
   if (!open) return false;
+  const shellPath = open === "$" ? shellPathPattern.exec(rest)?.[0] : undefined;
   const close = open === "\\(" ? "\\)" : open === "\\[" ? "\\]" : open;
-  const at = unescapedIndex(rest, close, open.length);
-  if (open.startsWith("$") && (at < 0 || /\s/.test(rest[open.length] ?? "") || /\s/.test(rest[at - 1] ?? ""))) return false;
-  const length = at < 0 ? rest.length : at + close.length;
+  const at = shellPath ? -1 : unescapedIndex(rest, close, open.length);
+  if (!shellPath && open.startsWith("$") && (at < 0 || /\s/.test(rest[open.length] ?? "") || /\s/.test(rest[at - 1] ?? ""))) return false;
+  const length = shellPath?.length ?? (at < 0 ? open.length : at + close.length);
   const tex = at < 0 ? "" : rest.slice(open.length, at).trim();
   const formula = tex && (open === "\\(" || (open === "$" && !/\d/.test(rest[length] ?? "")));
   if (!silent) {

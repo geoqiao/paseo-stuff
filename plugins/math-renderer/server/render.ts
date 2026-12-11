@@ -21,7 +21,12 @@ function validateComplexity(tex: string) {
   if (/\\(?:require|autoload|input|include|href|url|style|class|cssId|html\w*|includegraphics|unicode|def|gdef|edef|xdef|newcommand|renewcommand|let)\b/.test(tex))
     throw new Error("Unsupported TeX command");
   let depth = 0, maxDepth = 0;
-  for (const c of tex) { if (c === "{") maxDepth = Math.max(maxDepth, ++depth); else if (c === "}") depth--; }
+  for (let index = 0; index < tex.length; index++) {
+    const c = tex[index];
+    if (c === "\\") index++;
+    else if (c === "{") maxDepth = Math.max(maxDepth, ++depth);
+    else if (c === "}") depth = Math.max(0, depth - 1);
+  }
   if (maxDepth > 32 || (tex.match(/\\[a-zA-Z]+/g)?.length ?? 0) > 256 || tex.split("\\\\").length > 40)
     throw new Error("Formula complexity limit");
 }

@@ -1,5 +1,5 @@
-import { open, opendir, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { open, opendir, readdir, realpath } from "node:fs/promises";
+import { join, parse, sep } from "node:path";
 import { setImmediate as yieldLoop } from "node:timers/promises";
 import { zstdDecompress } from "node:zlib";
 import type { AcpStreamMessage } from "@getpaseo/plugin/server/acp";
@@ -139,17 +139,30 @@ async function readReplay(
     const header = record(JSON.parse(lines[0]));
     if (header.type !== "session") throw new ReplayError("corrupt");
     if (header.version !== 4) throw new ReplayError("unsupported");
-    if (header.id !== target.sessionId || header.cwd !== target.cwd) continue;
+    if (header.id !== target.sessionId || !await sameWorkingDirectory(header.cwd, target.cwd)) continue;
     const frames: AcpStreamMessage[] = [];
-    let previous: RecordValue | undefined;
+    let previousSemanticEvent: RecordValue | undefined;
     for (let index = 1; index < lines.length; index++) {
       if (index % 256 === 0) await yieldLoop();
       signal.throwIfAborted();
       const event = record(JSON.parse(lines[index]));
-      if (event.seq !== index - 1 || typeof event.time !== "number") {
+      const { type } = event;
+      if (event.seq !== index - 1 || typeof event.time !== "number"
+        || typeof type !== "string" || !("data" in event)) {
         throw new ReplayError("corrupt");
       }
-      for (const update of replayEvent(event, previous, images)) {
+      if (BOOKKEEPING.has(type)) {
+        record(event.data);
+        if (type === "compaction/prune" || type === "compaction/summary") previousSemanticEvent = event;
+        continue;
+      }
+      if (!TRANSCRIPT_EVENTS.has(type)) {
+        // Unknown records may carry arbitrary JSON data, but only an explicit
+        // opt-in without model-visible metadata makes them safe to skip.
+        if (event.ignorable === true && event.surfaceOp === undefined && event.sourceEventSeqs === undefined) continue;
+        throw new ReplayError("unsupported");
+      }
+      for (const update of replayEvent(event, previousSemanticEvent, images)) {
         frames.push({
           jsonrpc: "2.0",
           method: "session/update",
@@ -157,11 +170,27 @@ async function readReplay(
         });
         if (frames.length > MAX_RECORDS) throw new ReplayError("limit");
       }
-      previous = event;
+      previousSemanticEvent = event;
     }
     return frames;
   }
   throw new ReplayError(unsupported ? "unsupported" : "missing");
+}
+
+async function sameWorkingDirectory(saved: unknown, current: string): Promise<boolean> {
+  if (saved === current) return true;
+  if (typeof saved !== "string" || !saved || !current) return false;
+  const suffix = sep === "\\" ? /[\\/]+$/ : /\/+$/;
+  const trim = (path: string) => {
+    const { root } = parse(path);
+    return root + path.slice(root.length).replace(suffix, "");
+  };
+  if (trim(saved) === trim(current)) return true;
+  const [savedPath, currentPath] = await Promise.all([
+    realpath(saved).catch(() => undefined),
+    realpath(current).catch(() => undefined),
+  ]);
+  return savedPath !== undefined && savedPath === currentPath;
 }
 
 async function readBounded(path: string, signal: AbortSignal): Promise<Buffer> {
@@ -248,24 +277,10 @@ function replayEvent(
   previous: RecordValue | undefined,
   previews: ReplayImage[],
 ): RecordValue[] {
-  if (typeof event.type !== "string") throw new ReplayError("corrupt");
-  if (!("data" in event)) throw new ReplayError("corrupt");
-  if (BOOKKEEPING.has(event.type)) {
-    record(event.data);
-    return [];
-  }
-  if (!TRANSCRIPT_EVENTS.has(event.type)) {
-    // DSH's envelope permits unknown informational/plugin records to carry
-    // arbitrary JSON data. Honour only its literal opt-in, and never let an
-    // unknown record alter or cite the model-visible surface.
-    if (event.ignorable === true && event.surfaceOp === undefined
-      && event.sourceEventSeqs === undefined) return [];
-    throw new ReplayError("unsupported");
-  }
   const data = record(event.data);
   // Display the append-only conversation, not the model's compacted surface.
-  // DSH retains originals and appends a marker immediately before each prune
-  // or checkpoint replacement. Do not duplicate those as fresh chat messages.
+  // DSH retains originals and emits a marker before each prune or checkpoint
+  // replacement. Bookkeeping can appear between the marker and replacement.
   if (event.surfaceOp !== undefined && event.surfaceOp !== "append") {
     if (isCompactionReplacement(event, previous)) return [];
     throw new ReplayError("unsupported");
