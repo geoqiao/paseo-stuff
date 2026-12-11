@@ -20,11 +20,9 @@
 - Publish maintained plugins only through GitHub Release → `.github/workflows/publish-npm.yml` using trusted publishing. Keep npm tokens out of the repository. The owner handles first-time publication and interactive npm authentication. Verify published artifacts and distinguish a listing submission from an accepted or deployed record.
 - Return cleanup and stop all resources owned by the plugin. Typecheck before installing or reloading on an explicit target. Preserve installation source and enabled state. Keep the running daemon and installed app intact.
 
-## Daily maintenance
+## Maintenance
 
-- Use the existing Orca automation **Paseo Stuff 每日维护** at 08:00 Asia/Shanghai. Its entrypoint is `.github/maintenance/prompt.md`. The detector and coordination lock live beside it. Keep local state and evidence under the canonical checkout's `.scratch/upstream-compat-watch/`.
-- Follow maintenance issue/PR activity for both plugins and shared paths, official Paseo and DSH releases, both plugins' registry records and explicitly tracked upstream items. Keep observed, reviewed, verified, released and deployed states separate.
-- Preserve the public-reply, merge, release and local-install authorization boundaries in the maintenance prompt. Record unchanged waiting items without repeating checks or replies.
+- See the [maintenance guide](.github/maintenance/README.md) for the active Orca automations, maintenance scope, detector and authorization boundaries.
 
 ## Verification
 
