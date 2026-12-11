@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import fc from "fast-check";
 import { appendCompactionFixture, writeReplayFixture } from "../tests/replay-fixture";
 import { resolveDshHome } from "./dsh-home";
 import { materializeDshImage } from "./image-attachments";
@@ -296,6 +297,37 @@ describe("DSH v4 transcript replay", () => {
       expect(await result()).toEqual(original);
     },
   );
+
+  it("replays the original transcript through randomized gaps in both compaction rewrites", async () => {
+    await writeReplayFixture(home);
+    const original = await result();
+    expect(original.frames).toHaveLength(6);
+    const auxiliaryTypes = nonTranscriptTypes.filter(type =>
+      type !== "compaction/prune" && type !== "compaction/summary");
+    const noise = fc.oneof(
+      fc.constantFrom(...auxiliaryTypes).map(type => ({ type, data: {} })),
+      fc.tuple(fc.nat(), fc.jsonValue()).map(([id, data]) =>
+        ({ type: "property:extension/" + id, ignorable: true, data })),
+    );
+    const gap = fc.array(noise, { maxLength: 32 });
+    await fc.assert(fc.asyncProperty(gap, gap, async (pruneGap, summaryGap) => {
+      await writeReplayFixture(home, undefined, undefined, rows => {
+        appendCompactionFixture(rows);
+        for (const [type, events] of [["compaction/prune", pruneGap], ["compaction/summary", summaryGap]] as const) {
+          const marker = rows.findIndex(row => row.type === type);
+          rows.splice(marker + 1, 0, ...events.map(event => ({ ...event, time: 0 })));
+        }
+        const sequences = new Map<number, number>();
+        for (const [seq, row] of rows.slice(1).entries()) {
+          if (typeof row.seq === "number") sequences.set(row.seq, seq);
+          row.seq = seq;
+        }
+        const summary = rows.find(row => row.type === "compaction/summary")!;
+        summary.data.shadowedSeqs = summary.data.shadowedSeqs.map((seq: number) => sequences.get(seq));
+      });
+      expect(await result()).toEqual(original);
+    }), { numRuns: 200 });
+  });
 
   it("preserves history when repeated prefix compaction has decreasing endpoint sequences", async () => {
     const appendSecondTurn = (rows: Record<string, any>[]) => {

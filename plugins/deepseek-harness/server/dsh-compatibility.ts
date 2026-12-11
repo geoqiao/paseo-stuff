@@ -116,23 +116,23 @@ export function isSupportedDshVersion(version: string | undefined): boolean {
 }
 
 interface Semver {
-  core: [number, number, number];
+  core: [bigint, bigint, bigint];
   prerelease: string[];
 }
 
-function parseSemver(version: string): Semver | undefined {
+export function parseSemver(version: string): Semver | undefined {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version);
   if (!match) return undefined;
   return {
-    core: [Number(match[1]), Number(match[2]), Number(match[3])],
+    core: [BigInt(match[1]), BigInt(match[2]), BigInt(match[3])],
     prerelease: match[4]?.split(".") ?? [],
   };
 }
 
 /** Semantic Versioning 2.0 precedence; build metadata is ignored. */
-function compareSemver(a: Semver, b: Semver): number {
+export function compareSemver(a: Semver, b: Semver): number {
   for (let i = 0; i < 3; i++) {
-    if (a.core[i] !== b.core[i]) return a.core[i] - b.core[i];
+    if (a.core[i] !== b.core[i]) return a.core[i] < b.core[i] ? -1 : 1;
   }
   if (a.prerelease.length === 0 || b.prerelease.length === 0) {
     return b.prerelease.length - a.prerelease.length;
@@ -145,7 +145,11 @@ function compareSemver(a: Semver, b: Semver): number {
     if (x === y) continue;
     const xNumeric = /^\d+$/.test(x);
     const yNumeric = /^\d+$/.test(y);
-    if (xNumeric && yNumeric) return Number(x) - Number(y);
+    if (xNumeric && yNumeric) {
+      const left = BigInt(x);
+      const right = BigInt(y);
+      return left < right ? -1 : left > right ? 1 : 0;
+    }
     if (xNumeric !== yNumeric) return xNumeric ? -1 : 1;
     return x < y ? -1 : 1;
   }

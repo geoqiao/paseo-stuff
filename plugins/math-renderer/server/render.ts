@@ -18,7 +18,7 @@ function initialize() {
 }
 const failure = (reason: string): RenderOutput => ({ ok: false, reason });
 
-function validateComplexity(tex: string) {
+export function validateComplexity(tex: string) {
   if (/\\(?:require|autoload|input|include|href|url|style|class|cssId|html\w*|includegraphics|unicode|def|gdef|edef|xdef|newcommand|renewcommand|let)\b/.test(tex))
     throw new Error("Unsupported TeX command");
   let depth = 0, maxDepth = 0;
