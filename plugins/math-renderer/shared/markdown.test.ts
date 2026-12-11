@@ -11,13 +11,14 @@ describe("conservative Markdown + display math", () => {
   it.each(["normal", "$5 and $10", "`$$x$$`", "```js\n$$x$$\n```", "    $$x$$", "\\$\\$x\\$\\$", "$$\nx^2", "```math\nx^2"])("passes native content through: %s", text => {
     expect(transformMessage({ item: { type: "assistant_message", text }, phase: "complete" })).toBeUndefined();
   });
-  it("typesets inline formulas and keeps a subsequent unfinished block", () => {
-    const doc = parseDocument(math + "\n\n行内 \\(x^2\\) 公式。\n\n\\[\nx^3")!;
+  it("typesets inline formulas and passes an unfinished bracket display to native Markdown", () => {
+    const unfinished = "\\[\nx^3\n\n**bold** `code` [link](https://example.com)";
+    const doc = parseDocument(math + "\n\n行内 \\(x^2\\) 公式。\n\n" + unfinished)!;
     expect(doc.formulas).toBe(2);
     expect(doc.blocks[1]).toMatchObject({ inline: [
       { kind: "text", text: "行内 " }, { kind: "math", tex: "x^2", raw: "\\(x^2\\)" }, { kind: "text", text: " 公式。" },
     ] });
-    expect(doc.blocks[2]).toEqual({ kind: "pending", text: "\\[\nx^3" });
+    expect(doc.blocks[2]).toEqual({ kind: "markdown", text: unfinished });
   });
   it.each(["Let $x$ be real.", "If \\(a \\ne b\\), stop.", "- **$E=mc^2$** holds", "> see $\\alpha_1$"])("renders inline math: %s", text => {
     expect(parseDocument(text)?.formulas).toBe(1);
@@ -26,6 +27,41 @@ describe("conservative Markdown + display math", () => {
   it.each(["costs $5 and $10", "$5-$6 each", "US$5 and US$6", "pay $ 5 or $ 6", "a $x $ b", "\\$x\\$", "`$x$`", "$x", "\\(x", "\\(\\)", "$$ $$ x"])("keeps prices and unclosed TeX as text: %s", text => {
     expect(parseDocument(text)?.formulas ?? 0).toBe(0);
     expect(transformMessage({ item: { type: "assistant_message", text }, phase: "complete" })).toBeUndefined();
+  });
+  it.each(["$HOME/$USER", "$A/$B", "/opt/$APP_HOME/cache/$USER/bin", "$HOME/bin/$USER/$PROFILE", "${HOME}/${USER}"])(
+    "keeps shell path %s literal beside legitimate inline math", path => {
+      const shell = 'Run echo "' + path + '" in shell';
+      expect(transformMessage({ item: { type: "assistant_message", text: shell }, phase: "complete" })).toBeUndefined();
+      const doc = parseDocument(shell + " and evaluate $a+b$, $x/y$ and $f(x)$.")!;
+      expect(doc.formulas).toBe(3);
+      expect(doc.blocks[0]).toMatchObject({ inline: [
+        { kind: "text", text: shell + " and evaluate " },
+        { kind: "math", tex: "a+b" },
+        { kind: "text", text: ", " },
+        { kind: "math", tex: "x/y" },
+        { kind: "text", text: " and " },
+        { kind: "math", tex: "f(x)" },
+        { kind: "text", text: "." },
+      ] });
+    },
+  );
+  it.each([
+    ["Formula $a+b$ and grep \\(foo and ", [{ kind: "text", text: "Formula " },
+      { kind: "math", tex: "a+b" }, { kind: "text", text: " and grep \\(foo and " }]],
+    ["Formula $a+b$ and grep \\[foo and ", [{ kind: "text", text: "Formula " },
+      { kind: "math", tex: "a+b" }, { kind: "text", text: " and grep \\[foo and " }]],
+    ["\\[foo and $a+b$ and ", [{ kind: "text", text: "\\[foo and " },
+      { kind: "math", tex: "a+b" }, { kind: "text", text: " and " }]],
+  ])("preserves Markdown after an unmatched opener in %s", (prefix, expected) => {
+    const doc = parseDocument(prefix + "**bold** `code` [link](https://example.com)")!;
+    expect(doc.blocks[0]).toMatchObject({ inline: [
+      ...expected,
+      { kind: "strong", children: [{ kind: "text", text: "bold" }] },
+      { kind: "text", text: " " },
+      { kind: "code", text: "code" },
+      { kind: "text", text: " " },
+      { kind: "link", href: "https://example.com", children: [{ kind: "text", text: "link" }] },
+    ] });
   });
   it("supports lists, quotes, headings, code and web links", () => {
     const text = "# Result\n\n- **one**\n- [two](https://example.com)\n\n> quote\n\n" + math + "\n\n```js\nconst x = 1\n```";

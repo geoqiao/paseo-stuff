@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { mathjax } from "mathjax-full/js/mathjax.js";
 import { createMathRenderer } from "./render";
 import type { RenderInput } from "../shared/contracts";
 
@@ -60,6 +61,31 @@ describe("real MathJax → embedded WASM → PNG", () => {
   ])("retains source on malformed/unsafe/oversize input %s", async tex => {
     const renderer = createMathRenderer();
     try { expect((await renderer.render({ ...input, tex })).ok).toBe(false); }
+    finally { renderer.dispose(); }
+  });
+  it.each([
+    ["escaped closing braces", "\\}".repeat(40) + "{".repeat(70) + "x" + "}".repeat(70)],
+    ["unmatched closing braces", "}".repeat(40) + "{".repeat(70) + "x" + "}".repeat(70)],
+    ["an opening brace after two backslashes", "\\\\{" + "{".repeat(32) + "x" + "}".repeat(33)],
+    ["a closing brace after three backslashes", "{".repeat(32) + "\\\\\\}{" + "x" + "}".repeat(33)],
+  ])("enforces the depth limit with %s", async (_name, tex) => {
+    const renderer = createMathRenderer();
+    const document = vi.spyOn(mathjax, "document");
+    try {
+      const result = await renderer.render({ ...input, tex });
+      expect(document).not.toHaveBeenCalled();
+      expect(result.ok).toBe(false);
+    } finally {
+      document.mockRestore();
+      renderer.dispose();
+    }
+  });
+  it.each([
+    "\\{".repeat(40) + "{".repeat(32) + "x" + "}".repeat(32),
+    "{".repeat(32) + "\\\\}{" + "x" + "}".repeat(32),
+  ])("renders the depth boundary with escaped braces in %s", async (tex) => {
+    const renderer = createMathRenderer();
+    try { expect((await renderer.render({ ...input, tex })).ok).toBe(true); }
     finally { renderer.dispose(); }
   });
   it("handles disable while initialization is pending", async () => {

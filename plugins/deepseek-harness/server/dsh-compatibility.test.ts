@@ -159,6 +159,8 @@ describe("DeepSeek ACP compatibility stream", () => {
         expect(await respond([reasoning("high", [providerDefault, high])])).toMatchObject({
           result: { configOptions: [reasoning("high", [projectedDefault, high])] },
         });
+        expect(await setEffort("high")).toMatchObject({ params: { value: "high" } });
+        expect(await receive({ id, result: {} })).toEqual({ jsonrpc: "2.0", id, result: {} });
         expect(await setEffort(alias)).toMatchObject({ params: { value: "", _meta: { preserve: true } } });
         expect(await respond([original])).toMatchObject({
           result: { configOptions: [reasoning(alias, [projectedDefault, high])] },

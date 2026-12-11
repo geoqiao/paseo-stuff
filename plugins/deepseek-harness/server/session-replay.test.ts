@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, open, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -73,6 +73,27 @@ describe("DSH v4 transcript replay", () => {
     expect(await result()).toEqual({ frames: [], failure: "missing" });
     await writeReplayFixture(home, undefined, undefined, (rows) => { rows.splice(1); });
     expect(await result()).toEqual({ frames: [] });
+  });
+
+  it("matches cwd despite a trailing slash on a saved workspace that no longer exists", async () => {
+    await writeReplayFixture(home);
+    const original = await result();
+    expect(original.frames).toHaveLength(6);
+    await writeReplayFixture(home, target.sessionId, target.cwd + "/");
+    expect(await result()).toEqual(original);
+  });
+
+  it("matches cwd aliases through realpath and still rejects another workspace", async () => {
+    const cwd = join(home, "workspace");
+    const alias = join(home, "workspace-alias");
+    await mkdir(cwd);
+    await symlink(cwd, alias, "junction");
+    await writeReplayFixture(home, target.sessionId, cwd);
+    const actual = await buildSessionReplay({ ...target, cwd }, { DSH_HOME: home });
+    expect(actual.frames).toHaveLength(6);
+    expect(await buildSessionReplay({ ...target, cwd: alias }, { DSH_HOME: home })).toEqual(actual);
+    expect(await buildSessionReplay({ ...target, cwd: home }, { DSH_HOME: home }))
+      .toEqual({ frames: [], failure: "missing" });
   });
 
   it.each(["missing", "corrupt", "unsupported", "limit", "unavailable"] as const)(
@@ -255,6 +276,26 @@ describe("DSH v4 transcript replay", () => {
     expect(await readFile(path)).toEqual(before);
   });
 
+  it.each(["compaction/prune", "compaction/summary"])(
+    "preserves history when ignorable events follow %s", async (type) => {
+      await writeReplayFixture(home);
+      const original = await result();
+      expect(original.frames).toHaveLength(6);
+      await writeReplayFixture(home, undefined, undefined, (rows) => {
+        appendCompactionFixture(rows);
+        const marker = rows.findIndex((row) => row.type === type);
+        rows.splice(marker + 1, 0,
+          { type: "session/title", data: { title: "Renamed during compaction" } },
+          { type: "llm/retry", data: {} },
+          { type: "plugin:synthetic/metadata", ignorable: true, data: null },
+          { type: "hook/invoked", data: {} },
+        );
+        rows.slice(1).forEach((row, seq) => { row.seq = seq; row.time = 0; });
+      });
+      expect(await result()).toEqual(original);
+    },
+  );
+
   it("preserves history when repeated prefix compaction has decreasing endpoint sequences", async () => {
     const appendSecondTurn = (rows: Record<string, any>[]) => {
       const add = (type: string, data: unknown, surfaceOp?: unknown) => rows.push({
@@ -327,7 +368,11 @@ describe("DSH v4 transcript replay", () => {
         if (mode === "prune-range") prune.data.shadowedRange.start = 3;
         if (mode === "prune-target") prune.data.shadowedSeqs = [3];
         if (mode === "intervening-event") {
-          rows.splice(rows.indexOf(checkpoint), 0, { type: "step/start", data: {} });
+          rows.splice(rows.indexOf(checkpoint), 0, {
+            type: "assistant/message", surfaceOp: "append", data: { message: {
+              id: "intervening-answer", content: [{ type: "text", text: "A new semantic event." }],
+            } },
+          });
           rows.slice(1).forEach((row, seq) => { row.seq = seq; row.time = 0; });
         }
       });

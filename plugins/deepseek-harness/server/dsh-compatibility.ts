@@ -501,6 +501,7 @@ export function createAcpCompatibilityStream(
       const sessionId = request.method === "session/new" ? result.sessionId : request.sessionId;
       if (typeof sessionId !== "string") return message;
 
+      if (request.method === "session/set_config_option" && !Array.isArray(result.configOptions)) return message;
       if (request.method === "session/close" || !Array.isArray(result.configOptions)) {
         providerDefaultIds.delete(sessionId);
         return message;
