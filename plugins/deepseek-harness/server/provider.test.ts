@@ -1,4 +1,4 @@
-import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1256,6 +1256,57 @@ describe.sequential("DeepSeek Harness provider", () => {
     } finally {
       await stream.close();
     }
+  });
+
+  it("reuses successful startup probes and invalidates them on config, executable or environment changes", async () => {
+    const dshHome = await mkdtemp(join(testRoot, "probe-cache-"));
+    const logPath = join(dshHome, "spawn.log");
+    const profile = join(dshHome, "profiles", "acp");
+    await mkdir(profile, { recursive: true });
+    const config = join(profile, "cordis.patch.yml");
+    await writeFile(config, "[]");
+    // Keep the real fixture next to its dependencies, without changing it.
+    const script = join(dshHome, "dsh.mjs");
+    await writeFile(script, `#!/usr/bin/env node\nimport ${JSON.stringify(new URL("../tests/fixtures/fake-dsh.mjs", import.meta.url).href)};\n`,
+      { mode: 0o700 });
+    const launch = testLaunch();
+    if (process.platform === "win32") launch.args[0] = script;
+    else {
+      launch.command = script;
+      launch.args.shift();
+    }
+    Object.assign(launch.env, {
+      DSH_HOME: dshHome,
+      DSH_FAKE_SPAWN_LOG: logPath,
+      DSH_FAKE_VERSION: "0.2.2-rc.5",
+    });
+    const resources = new Set<ConnectorResource>();
+    const start = async () => {
+      const stream = await createDshAcpStream({ launch, cwd: cwdA, env: {}, resources });
+      await stream.close();
+      expect(resources.size).toBe(0);
+    };
+    const expectProbes = async (count: number) => {
+      const records = await waitForFakeSpawnLog(logPath, (entries) =>
+        entries.some((entry) => entry.event === "start" && entry.args.includes("--dump-config")));
+      for (const flag of ["--version", "--dump-config"]) {
+        expect(records.filter((entry) => entry.event === "start" && entry.args.includes(flag))).toHaveLength(count);
+      }
+    };
+
+    await start();
+    await start();
+    await expectProbes(1);
+    const changed = new Date(Date.now() - 10_000);
+    await utimes(config, changed, changed);
+    await start();
+    await expectProbes(2);
+    await utimes(script, changed, changed);
+    await start();
+    await expectProbes(3);
+    launch.env.DSH_FAKE_CONFIG_DUMP = "custom";
+    await start();
+    await expectProbes(4);
   });
 
   it("names the working directory when a spawn path is missing", async () => {

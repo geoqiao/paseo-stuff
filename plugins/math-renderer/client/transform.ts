@@ -1,6 +1,24 @@
 import type { PluginTimelineTransformerContribution } from "@getpaseo/plugin/client";
 import { MATH_KIND } from "../shared/contracts";
-import { parseDocument } from "../shared/markdown";
+import { parseDocument, type Document } from "../shared/markdown";
+
+// The renderer and transformer run in the same client bundle. Keep the
+// parsed blocks local so host snapshots still contain only the source text.
+const parsedMessages = new Map<string, Document>();
+export function parseMessage(text: string) {
+  const cached = parsedMessages.get(text);
+  if (cached) {
+    parsedMessages.delete(text);
+    parsedMessages.set(text, cached);
+    return cached;
+  }
+  const parsed = parseDocument(text);
+  if (parsed?.formulas) {
+    parsedMessages.set(text, parsed);
+    if (parsedMessages.size > 16) parsedMessages.delete(parsedMessages.keys().next().value!);
+  }
+  return parsed;
+}
 
 // Match findFences in paseo-plugin-genui@0.3.3 (shared/fallback.ts). The
 // language token ends at punctuation other than hyphens and underscores,
@@ -37,7 +55,7 @@ export const transformMessage: PluginTimelineTransformerContribution<"assistant_
   // Temporary until Paseo supports priority or block composition (getpaseo/paseo#10486).
   if (hasUiFence(item.text)) return undefined;
   if (!/(?:\$|\\[[(]|(?:`{3,}|~{3,})[ \t]*math\b)/.test(item.text)) return undefined;
-  const parsed = parseDocument(item.text);
+  const parsed = parseMessage(item.text);
   if (!parsed?.formulas) return undefined;
   // Let the host derive source identity; explicit IDs are plugin-global.
   return { items: [{ type: "plugin", kind: MATH_KIND, version: 1, data: { text: item.text } }] };

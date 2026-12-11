@@ -4,7 +4,10 @@ import { setImmediate as yieldLoop } from "node:timers/promises";
 import { zstdDecompress } from "node:zlib";
 import type { AcpStreamMessage } from "@getpaseo/plugin/server/acp";
 import { resolveDshHome } from "./dsh-home";
-import { dshImageMarkdown, materializeDshImage, readDshImageAttachment, type DshImageAttachment } from "./image-attachments";
+import {
+  dshImageMarkdown, materializeDshImage, readDshImageAttachment,
+  type DshImageAttachment, type ImageReplayDirectories,
+} from "./image-attachments";
 
 const SESSION_FILE = "session.v4.jsonl.zstd";
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
@@ -63,22 +66,21 @@ class ReplayError extends Error {
 type RecordValue = Record<string, unknown>;
 type ReplayImage = { attachment: DshImageAttachment; update: RecordValue };
 
-/** Validate and restore v4 text history before spending the remaining budget on previews. */
+/** Validate v4 text history and give optional previews their own bounded I/O budget. */
 export async function buildSessionReplay(
   target: ReplayTarget,
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<SessionReplay> {
   const signal = AbortSignal.timeout(MAX_REPLAY_MS);
-  const aborted = new Promise<void>((resolve) => {
-    if (signal.aborted) resolve();
-    else signal.addEventListener("abort", () => resolve(), { once: true });
-  });
   try {
     const home = resolveDshHome(env.DSH_HOME);
     const images: ReplayImage[] = [];
-    const frames = await Promise.race([readReplay(target, home, signal, images), aborted]);
+    const frames = await untilDeadline(signal, readReplay(target, home, signal, images));
     if (!frames || signal.aborted) return { frames: [], failure: "limit" };
-    if (images.length > 0) await Promise.race([restoreImages(images, home, signal), aborted]);
+    if (images.length > 0) {
+      const previewSignal = AbortSignal.timeout(MAX_REPLAY_MS);
+      await untilDeadline(previewSignal, restoreImages(images, home, previewSignal));
+    }
     return { frames };
   } catch (error) {
     // Only classified reasons cross the bridge. Never expose paths, transcript
@@ -91,6 +93,15 @@ export async function buildSessionReplay(
       : "unavailable";
     return { frames: [], failure };
   }
+}
+
+async function untilDeadline<T>(signal: AbortSignal, work: Promise<T>): Promise<T | undefined> {
+  let abort!: () => void;
+  const deadline = new Promise<undefined>((resolve) => { abort = () => resolve(undefined); });
+  signal.addEventListener("abort", abort, { once: true });
+  if (signal.aborted) abort();
+  try { return await Promise.race([work, deadline]); }
+  finally { signal.removeEventListener("abort", abort); }
 }
 
 async function readReplay(
@@ -424,9 +435,10 @@ function imageUpdates(
 
 async function restoreImages(images: ReplayImage[], home: string, signal: AbortSignal): Promise<void> {
   const pinned = new Set<string>();
+  const directories: ImageReplayDirectories = {};
   for (const { attachment, update } of images) {
     if (signal.aborted) return;
-    const path = await materializeDshImage(attachment, home, signal, pinned);
+    const path = await materializeDshImage(attachment, home, signal, pinned, directories);
     if (signal.aborted) return;
     if (!path) continue;
     try {

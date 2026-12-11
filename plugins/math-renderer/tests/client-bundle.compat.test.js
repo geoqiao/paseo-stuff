@@ -30,7 +30,7 @@ async function bundle(entry) {
 const host = `
 function check(value, message) { if (!value) throw new Error(message); }
 var schema = {};
-["trim", "min", "max", "int", "positive", "regex", "strict", "startsWith"].forEach(function(key) {
+["trim", "min", "max", "int", "positive", "regex", "strict", "startsWith", "transform"].forEach(function(key) {
   schema[key] = function() { return schema; };
 });
 var z = {};

@@ -8,12 +8,13 @@ import "mathjax-full/js/input/tex/ams/AmsConfiguration.js";
 import "mathjax-full/js/input/tex/boldsymbol/BoldsymbolConfiguration.js";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import { wasmBase64 } from "./generated/wasm";
-import { RENDERER_BUSY, renderInput, renderOutput, type RenderInput, type RenderOutput } from "../shared/contracts";
+import { MAX_FORMULAS, RENDERER_BUSY, renderInput, renderOutput, type RenderInput, type RenderOutput } from "../shared/contracts";
 
-let wasmReady: Promise<void> | undefined;
+let wasmInitialization: Promise<void> | undefined;
+let wasmReady = false;
 function initialize() {
   // The WASM JS module permits initialization once. No URL, system fonts or runtime asset reads.
-  return wasmReady ??= initWasm(Buffer.from(wasmBase64, "base64"));
+  return wasmInitialization ??= initWasm(Buffer.from(wasmBase64, "base64")).then(() => { wasmReady = true; });
 }
 const failure = (reason: string): RenderOutput => ({ ok: false, reason });
 
@@ -36,6 +37,14 @@ export function createMathRenderer({ maxEntries = 128, maxBytes = 8_000_000 } = 
   let bytes = 0, pending = 0, disposed = false;
   const adaptor = liteAdaptor();
   const handler = RegisterHTMLHandler(adaptor);
+  const createDocument = () => mathjax.document("", {
+    InputJax: new TeX({
+      packages: ["base", "ams", "boldsymbol"], maxBuffer: 4096, maxMacros: 256,
+      formatError: () => { throw new Error("Invalid TeX"); },
+    }),
+    OutputJax: new SVG({ fontCache: "none", internalSpeechTitles: false }),
+  });
+  let document: ReturnType<typeof createDocument> | undefined;
   const size = (result: RenderOutput) => result.ok ? result.uri.length : 0;
   function remember(key: string, result: RenderOutput) {
     cache.set(key, result);
@@ -55,21 +64,21 @@ export function createMathRenderer({ maxEntries = 128, maxBytes = 8_000_000 } = 
     const key = JSON.stringify(input);
     const hit = cache.get(key);
     if (hit) { cache.delete(key); cache.set(key, hit); return hit; }
-    if (pending >= 16) return failure(RENDERER_BUSY);
+    if (pending >= MAX_FORMULAS) return failure(RENDERER_BUSY);
     pending++;
     try {
       validateComplexity(input.tex);
-      await initialize();
+      if (!wasmReady) await initialize();
       if (disposed) return failure("Renderer stopped");
       const existing = cache.get(key);
       if (existing) return existing;
-      // New TeX/document per expression: labels/macros cannot leak across messages or agents.
-      const document = mathjax.document("", {
-        InputJax: new TeX({ packages: ["base", "ams", "boldsymbol"], maxBuffer: 4096, maxMacros: 256,
-          formatError: () => { throw new Error("Invalid TeX"); } }),
-        OutputJax: new SVG({ fontCache: "none", internalSpeechTitles: false }),
-      });
-      const node = document.convert(input.tex, { display: input.display, em: input.fontSize, ex: input.fontSize / 2, containerWidth: 1200 });
+      // AMS operator declarations mutate the input jax's macro table. Keep
+      // those expressions on their own document so the operator stays local.
+      const current = /\\DeclareMathOperator\b/.test(input.tex) ? createDocument() : (document ??= createDocument());
+      // TeX.reset clears global labels, IDs and the equation counter. Conversion
+      // creates a fresh MathItem, and validateComplexity blocks macro definitions.
+      current.reset({ inputJax: [0] });
+      const node = current.convert(input.tex, { display: input.display, em: input.fontSize, ex: input.fontSize / 2, containerWidth: 1200 });
       const svg = adaptor.tags(node, "svg")[0];
       if (!svg || adaptor.tags(svg, "text").length || adaptor.tags(svg, "image").length || adaptor.tags(svg, "a").length)
         throw new Error("Formula needs unsupported text, font or resource");
@@ -114,6 +123,7 @@ export function createMathRenderer({ maxEntries = 128, maxBytes = 8_000_000 } = 
       if (disposed) return;
       disposed = true;
       cache.clear();
+      document = undefined;
       bytes = 0;
       mathjax.handlers.unregister(handler);
     },

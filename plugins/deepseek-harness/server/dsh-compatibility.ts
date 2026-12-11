@@ -1,4 +1,7 @@
 import type { ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
+import { realpath, stat } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { ndJsonStream, type AnyMessage } from "@agentclientprotocol/sdk";
 import { spawnProcess, terminateProcess } from "@getpaseo/plugin/server";
@@ -12,6 +15,7 @@ import type {
 } from "@getpaseo/plugin/server/provider";
 import { buildSessionReplay, type ReplayFailureReason, type ReplayTarget } from "./session-replay";
 import { createImageStartupPatch, imageStartupRepair } from "./image-startup";
+import { resolveDshHome } from "./dsh-home";
 
 // Minimum only, like the Paseo requirements range: newer DSH releases are
 // accepted, and ACP behaviour is chosen from the capabilities DSH advertises.
@@ -23,6 +27,13 @@ const STARTUP_TIMEOUT_MS = 5_000;
 const SHUTDOWN_SIGNAL_TIMEOUT_MS = 1_000;
 const DIAGNOSTIC_LIMIT = 1_600;
 const STDERR_CAPTURE_LIMIT = 8_192;
+const MAX_PROBE_CACHE_ENTRIES = 32;
+const PROBE_CACHE_MS = 30_000;
+const probeCache = new Map<string, {
+  expires: number;
+  version?: string;
+  config?: { repair: string | undefined };
+}>();
 const REASONING_EFFORT_ID = "reasoning_effort";
 const PROVIDER_DEFAULT_ID = "__dsh_provider_default__";
 const ANSI_ESCAPE_RE = new RegExp(
@@ -155,6 +166,59 @@ export function redactDiagnostic(value: string): string {
     .slice(0, DIAGNOSTIC_LIMIT);
 }
 
+async function fileStamp(path: string) {
+  try {
+    const info = await stat(path, { bigint: true });
+    return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function cachedProbes(launch: ProviderLaunch, cwd: string, env: Record<string, string>) {
+  const { command, args } = launch;
+  // Custom launchers and additional overlays may read arbitrary inputs.
+  // Cache the stock ACP launch and the equivalent Node script invocation.
+  if (!isAbsolute(command) || /\.(?:cmd|bat)$/i.test(command)) return;
+  const script = command === process.execPath && args.length === 3 && isAbsolute(args[0]) ? args[0] : undefined;
+  const flags = script ? args.slice(1) : args;
+  if (flags.length !== 2 || flags[0] !== "--profile" || flags[1] !== "acp") return;
+
+  const home = resolveDshHome(env.DSH_HOME, cwd, process.platform === "win32" ? env.USERPROFILE : env.HOME);
+  const profile = join(home, "profiles", "acp");
+  try {
+    const paths = [
+      join(home, "cordis.patch.yml"), join(home, "settings.yaml"), join(home, ".env"),
+      join(profile, "package.json"), join(profile, "cordis.patch.yml"),
+      join(profile, "pnpm-lock.yaml"), join(profile, "node_modules"), join(cwd, ".env"),
+    ];
+    const [executable, workingDirectory, ...config] = await Promise.all([
+      realpath(command), realpath(cwd), ...paths.map(fileStamp),
+    ]);
+    const [binary, entry] = await Promise.all([fileStamp(executable), script && fileStamp(script)]);
+    if (binary === null || entry === null) return;
+    const key = createHash("sha256").update(JSON.stringify([
+      command, executable, binary, args, entry, cwd, workingDirectory, home, config,
+      Object.keys(env).sort().map((name) => [name, env[name]]),
+    ])).digest("hex");
+    const now = performance.now();
+    const cached = probeCache.get(key);
+    if (cached && cached.expires > now) {
+      probeCache.delete(key);
+      probeCache.set(key, cached);
+      return cached;
+    }
+    const result = { expires: now + PROBE_CACHE_MS };
+    probeCache.set(key, result);
+    if (probeCache.size > MAX_PROBE_CACHE_ENTRIES) probeCache.delete(probeCache.keys().next().value!);
+    return result;
+  } catch {
+    // Preserve the actual subprocess diagnostics if metadata is unavailable.
+    return undefined;
+  }
+}
+
 export async function createDshAcpStream(
   context: DshConnectorContext,
 ): Promise<ManagedAcpStream> {
@@ -165,12 +229,13 @@ export async function createDshAcpStream(
   const cwd = context.cwd || process.cwd();
   const { command, args } = context.launch;
 
-  const version = await probeDshVersion(context.launch, cwd, env, context);
+  const probes = await cachedProbes(context.launch, cwd, env);
+  const version = await probeDshVersion(context.launch, cwd, env, context, probes);
   assertConnectorOpen(context, "after version probe");
   const startupArgs = [...args];
   let startupPatch: Awaited<ReturnType<typeof createImageStartupPatch>> | undefined;
   const repair = compareSemver(parseSemver(version)!, parseSemver("0.2.1-rc.5")!) >= 0
-    ? await inspectImageStartup(context, cwd, env) : undefined;
+    ? await inspectImageStartup(context, cwd, env, probes) : undefined;
   if (repair) {
     assertConnectorOpen(context, "after config inspection");
     const patch = await createImageStartupPatch(repair);
@@ -998,12 +1063,13 @@ export async function checkDshStatus(
 ): Promise<ProviderStatus> {
   try {
     assertSupportedNodeVersion();
+    const probes = await cachedProbes(launch, cwd, launch.env);
     await probeDshVersion(launch, cwd, launch.env, {
       launch,
       cwd,
       env: {},
       resources: new Set(),
-    });
+    }, probes);
     return { available: true };
   } catch (error) {
     return { available: false, diagnostic: asError(error).message };
@@ -1015,8 +1081,10 @@ async function probeDshVersion(
   cwd: string,
   env: Record<string, string>,
   context: DshConnectorContext,
+  probes?: ReturnType<typeof probeCache.get>,
 ): Promise<string> {
   assertConnectorOpen(context, "before version probe");
+  if (probes?.version !== undefined) return probes.version;
   const { command } = launch;
   let child: ChildProcess;
   try {
@@ -1083,6 +1151,7 @@ async function probeDshVersion(
           diagnosticSuffix(stdout.value + "\n" + stderr.value),
       );
     }
+    if (probes) probes.version = version;
     return version!;
   } finally {
     await owner.close(new Error("DeepSeek Harness version probe finished")).catch(
@@ -1097,7 +1166,10 @@ async function inspectImageStartup(
   context: DshConnectorContext,
   cwd: string,
   env: Record<string, string>,
+  probes?: ReturnType<typeof probeCache.get>,
 ): Promise<string | undefined> {
+  assertConnectorOpen(context, "before config inspection");
+  if (probes?.config) return probes.config.repair;
   const { command, args } = context.launch;
   const child = spawnProcess(command, [...args, "--dump-config"], {
     cwd, env, stdio: ["ignore", "pipe", "pipe"],
@@ -1111,7 +1183,9 @@ async function inspectImageStartup(
     const result = await waitForProbe(child);
     assertConnectorOpen(context, "during config inspection");
     if (result.error || result.timedOut || result.code !== 0 || result.signal !== null) return;
-    return imageStartupRepair(capture.value);
+    const repair = imageStartupRepair(capture.value);
+    if (probes) probes.config = { repair };
+    return repair;
   } finally {
     await owner.close().catch(() => undefined);
     context.resources.delete(owner);

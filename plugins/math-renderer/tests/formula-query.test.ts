@@ -17,7 +17,7 @@ describe("formula query recovery", () => {
         formulaQuery({ ...input, tex: "x=" + i }, rpc));
       const results = await Promise.all(queries.map(query => client.fetchQuery(query)));
       expect(results.filter(result => result.ok)).toHaveLength(25);
-      expect(rpc.mock.calls.length).toBeGreaterThan(25);
+      expect(rpc).toHaveBeenCalledTimes(25);
     } finally { client.clear(); renderer.dispose(); }
   });
 

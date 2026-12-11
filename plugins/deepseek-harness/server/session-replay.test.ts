@@ -38,11 +38,12 @@ const imageBlock = (hash = imageHash) => ({
   attachment: { attachmentId: `sha256:${hash}`, mediaType: "image/png", width: 640, height: 480 },
 });
 
-async function writeImageAttachment(): Promise<string> {
-  const directory = join(home, "attachments", "v1", "objects", imageHash.slice(0, 2));
+async function writeImageAttachment(bytes = imageBytes): Promise<string> {
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const directory = join(home, "attachments", "v1", "objects", hash.slice(0, 2));
   await mkdir(directory, { recursive: true });
-  const path = join(directory, imageHash);
-  await writeFile(path, imageBytes);
+  const path = join(directory, hash);
+  await writeFile(path, bytes);
   return path;
 }
 
@@ -527,7 +528,8 @@ describe("DSH v4 transcript replay", () => {
     const textFrames = await replay();
     await addUserImages(imageBlock(), imageBlock());
     const deadline = new AbortController();
-    vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(new AbortController().signal)
+      .mockReturnValueOnce(deadline.signal);
     const materialize = vi.mocked(materializeDshImage);
     materialize.mockImplementationOnce(async (_attachment, _home, signal) => {
       expect(signal).toBe(deadline.signal);
@@ -541,6 +543,27 @@ describe("DSH v4 transcript replay", () => {
       "[image attachment: image/png, 640×480]", "[image attachment: image/png, 640×480]",
     ]);
     expect(outcome.frames.filter((_frame, index) => index !== 1 && index !== 2)).toEqual(textFrames);
+  });
+
+  it("restores distinct previews even when the transcript search budget expires", async () => {
+    const images = await Promise.all(Array.from({ length: 12 }, async (_, index) => {
+      const bytes = Buffer.concat([imageBytes, Buffer.from([index])]);
+      await writeImageAttachment(bytes);
+      return imageBlock(createHash("sha256").update(bytes).digest("hex"));
+    }));
+    await addUserImages(...images);
+    const textDeadline = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(textDeadline.signal);
+    const materialize = await vi.importActual<typeof import("./image-attachments")>("./image-attachments");
+    vi.mocked(materializeDshImage).mockImplementationOnce((...args) => {
+      textDeadline.abort();
+      return materialize.materializeDshImage(...args);
+    });
+    const outcome = await result();
+    expect(outcome.failure).toBeUndefined();
+    const paths = imagePaths(outcome.frames.map((frame) => (frame as any).params.update));
+    expect(paths).toHaveLength(images.length);
+    expect(new Set(paths).size).toBe(images.length);
   });
 
   it("uses fixed placeholders for unsupported or invalid metadata in assistant and tool output", async () => {
