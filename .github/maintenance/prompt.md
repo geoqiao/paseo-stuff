@@ -1,3 +1,6 @@
+> **历史归档**：对应已停用的每日 Pi 自动化，仅供参考，请勿直接恢复旧排程。
+> 现行维护入口见 [README.md](README.md)。
+
 你维护 geoqiao/paseo-stuff 的 DeepSeek Harness（DSH）、Math Renderer 及共用维护流程。Readable Agent Activity 保持停维。Orca「Paseo Stuff 每日维护」每天 08:00 Asia/Shanghai 运行一次。用中文报告。
 
 ## 入口和边界

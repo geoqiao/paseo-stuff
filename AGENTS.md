@@ -20,15 +20,14 @@
 - Publish maintained plugins only through GitHub Release → `.github/workflows/publish-npm.yml` using trusted publishing. Keep npm tokens out of the repository. The owner handles first-time publication and interactive npm authentication. Verify published artifacts and distinguish a listing submission from an accepted or deployed record.
 - Return cleanup and stop all resources owned by the plugin. Typecheck before installing or reloading on an explicit target. Preserve installation source and enabled state. Keep the running daemon and installed app intact.
 
-## Daily maintenance
+## Maintenance
 
-- Use the existing Orca automation **Paseo Stuff 每日维护** at 08:00 Asia/Shanghai. Its entrypoint is `.github/maintenance/prompt.md`. The detector and coordination lock live beside it. Keep local state and evidence under the canonical checkout's `.scratch/upstream-compat-watch/`.
-- Follow maintenance issue/PR activity for both plugins and shared paths, official Paseo and DSH releases, both plugins' registry records and explicitly tracked upstream items. Keep observed, reviewed, verified, released and deployed states separate.
-- Preserve the public-reply, merge, release and local-install authorization boundaries in the maintenance prompt. Record unchanged waiting items without repeating checks or replies.
+- See the [maintenance guide](.github/maintenance/README.md) for the active Orca automations, maintenance scope, detector and authorization boundaries.
 
 ## Verification
 
 - Run `npm run check` for DSH changes. Cover provider startup and cleanup, malformed and large inputs, capabilities, permissions, streaming, reconnection and persisted session replay where affected.
 - For Math Renderer, run `npm run prepare:markdown` and `npm run prepare:wasm` after installing dependencies, then `npm run check`. Cover affected chat display modes, streaming and malformed or oversized input. Record on-device checks separately from host fixtures and mocked layouts.
 - Run `node --test .github/maintenance/*.test.mjs` for maintenance changes.
+- For reproducible behavior bugs, verify in an isolated copy that a focused test passes with the fix, fails at the expected assertion when only the behavior code is reverted, and passes again when the fix is restored (skip for docs-only changes and refactors, and keep this out of routine CI).
 - Record versions actually tested and distinguish SDK tests, real CLI probes, isolated daemon checks and live client verification. Keep docs, manifest and install instructions consistent with tested support.
