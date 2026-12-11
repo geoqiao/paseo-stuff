@@ -29,4 +29,5 @@
 - Run `npm run check` for DSH changes. Cover provider startup and cleanup, malformed and large inputs, capabilities, permissions, streaming, reconnection and persisted session replay where affected.
 - For Math Renderer, run `npm run prepare:markdown` and `npm run prepare:wasm` after installing dependencies, then `npm run check`. Cover affected chat display modes, streaming and malformed or oversized input. Record on-device checks separately from host fixtures and mocked layouts.
 - Run `node --test .github/maintenance/*.test.mjs` for maintenance changes.
+- For reproducible behavior bugs, verify in an isolated copy that a focused test passes with the fix, fails at the expected assertion when only the behavior code is reverted, and passes again when the fix is restored (skip for docs-only changes and refactors, and keep this out of routine CI).
 - Record versions actually tested and distinguish SDK tests, real CLI probes, isolated daemon checks and live client verification. Keep docs, manifest and install instructions consistent with tested support.

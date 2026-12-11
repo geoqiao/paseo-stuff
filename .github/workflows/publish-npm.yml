@@ -36,6 +36,7 @@ jobs:
             *) echo "::notice::Skipping $TAG. This workflow publishes DeepSeek Harness and Math Renderer."; exit 0 ;;
           esac
           echo "dir=plugins/$dir" >> "$GITHUB_OUTPUT"
+          echo "name=paseo-$dir" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - if: steps.plugin.outputs.dir
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,6 +55,7 @@ jobs:
         id: check
         working-directory: ${{ steps.plugin.outputs.dir }}
         env:
+          PACKAGE_NAME: ${{ steps.plugin.outputs.name }}
           VERSION: ${{ steps.plugin.outputs.version }}
         run: |
           # Trusted publishing needs npm 11.5.1 or later.
@@ -63,13 +65,14 @@ jobs:
           ' || npm install -g npm@11
           name=$(node -p 'require("./package.json").name')
           actual=$(node -p 'require("./package.json").version')
-          if [ "$actual" != "$VERSION" ]; then
-            echo "::error::$TAG does not match package.json version $actual"; exit 1
+          if [ "$name" != "$PACKAGE_NAME" ] || [ "$actual" != "$VERSION" ]; then
+            echo "::error::$TAG expects $PACKAGE_NAME@$VERSION, but package.json has $name@$actual"; exit 1
           fi
-          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
-            echo "::notice::$name@$VERSION is already on npm; skipping."
-          else
+          availability=$(node "$GITHUB_WORKSPACE/.github/ci/npm-version-status.mjs" "$name" "$VERSION")
+          if [ "$availability" = missing ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$name@$VERSION is already on npm; skipping."
           fi
       - if: steps.check.outputs.publish
         working-directory: ${{ steps.plugin.outputs.dir }}
@@ -81,5 +84,14 @@ jobs:
         working-directory: ${{ steps.plugin.outputs.dir }}
         run: npm run check
       - if: steps.check.outputs.publish
+        name: Pack, verify and publish
         working-directory: ${{ steps.plugin.outputs.dir }}
-        run: npm publish --tag latest
+        env:
+          PACKAGE_NAME: ${{ steps.plugin.outputs.name }}
+          VERSION: ${{ steps.plugin.outputs.version }}
+        run: |
+          pack_dir=$(mktemp -d "$RUNNER_TEMP/npm-pack.XXXXXX")
+          npm pack --pack-destination "$pack_dir"
+          tarball="$pack_dir/$PACKAGE_NAME-$VERSION.tgz"
+          node "$GITHUB_WORKSPACE/.github/ci/verify-npm-tarball.mjs" "$tarball" "$PACKAGE_NAME" "$VERSION"
+          npm publish "$tarball" --tag latest
