@@ -1,10 +1,86 @@
 import { describe, expect, it, vi } from "vitest";
 import { mathjax } from "mathjax-full/js/mathjax.js";
 import { createMathRenderer } from "./render";
-import type { RenderInput } from "../shared/contracts";
+import { renderInput, type RenderInput } from "../shared/contracts";
 
 const input: RenderInput = { tex: "x^2", color: "#eeeeee", fontSize: 18, scale: 2, display: true };
 describe("real MathJax → embedded WASM → PNG", () => {
+  it("typesets 25 simultaneous formulas during cold and warm startup", async () => {
+    const renderer = createMathRenderer({ maxEntries: 0 });
+    const renderBatch = () => Promise.all(Array.from({ length: 25 }, (_, i) =>
+      renderer.render({ ...input, tex: `x^${i}` })));
+    const stopped = createMathRenderer();
+    const stoppedTask = stopped.render(input);
+    stopped.dispose();
+    try {
+      for (const result of await renderBatch()) expect(result).toMatchObject({ ok: true });
+      for (const result of await renderBatch()) expect(result).toMatchObject({ ok: true });
+      expect(await stoppedTask).toEqual({ ok: false, reason: "Renderer stopped" });
+      expect(stopped.stats().bytes).toBe(0);
+    } finally { renderer.dispose(); }
+  });
+
+  it("reuses one document and isolates labels and tags even after an error", async () => {
+    const formulas = [
+      String.raw`\ref{local}`,
+      String.raw`x\tag{A}\label{local}`,
+      String.raw`y\label{local}`,
+      String.raw`\tag{C}\label{bad}\badUnknownCommand`,
+      String.raw`z\label{bad}`,
+      String.raw`\ref{local}+\ref{bad}`,
+    ];
+    const expected = [];
+    const render = (renderer: ReturnType<typeof createMathRenderer>, tex: string) =>
+      renderer.render({ ...input, tex });
+    for (const tex of formulas) {
+      const fresh = createMathRenderer();
+      try { expected.push(await render(fresh, tex)); }
+      finally { fresh.dispose(); }
+    }
+    expect(expected.map((result) => result.ok)).toEqual([false, false, true, false, true, false]);
+    const document = vi.spyOn(mathjax, "document");
+    const renderer = createMathRenderer({ maxEntries: 0 });
+    try {
+      for (const [index, tex] of formulas.entries()) {
+        expect(await render(renderer, tex)).toEqual(expected[index]);
+      }
+      expect(document).toHaveBeenCalledTimes(1);
+    } finally {
+      document.mockRestore();
+      renderer.dispose();
+    }
+  });
+
+  it("isolates AMS operator declarations between calls", async () => {
+    const renderer = createMathRenderer({ maxEntries: 0 });
+    try {
+      expect((await renderer.render(input)).ok).toBe(true);
+      const tex = String.raw`\paseotest(x)`;
+      expect((await renderer.render({ ...input, tex: String.raw`\DeclareMathOperator{\paseotest}{test}` + tex })).ok).toBe(true);
+      expect((await renderer.render({ ...input, tex })).ok).toBe(false);
+    } finally { renderer.dispose(); }
+  });
+
+  it.each([
+    ["#f00", "#ff0000"], ["#f008", "#ff000088"],
+    ["rgb(255, 0, 0)", "#ff0000"], ["rgba(255, 0, 0, .5)", "#ff00007f"],
+    ["hsl(0, 100%, 50%)", "#ff0000"], ["hsla(0, 100%, 50%, .5)", "#ff00007f"],
+    ["rgb(255 0 0 / 50%)", "#ff00007f"], ["hsl(1turn 100% 50%)", "#ff0000"],
+    ["rgb(50% 0 0)", "#800000"], ["hsl(.5turn 100% 50%)", "#00ffff"],
+  ])("renders theme color %s equivalently to %s", async (color, hex) => {
+    const renderer = createMathRenderer();
+    try {
+      const expected = await renderer.render({ ...input, color: hex });
+      expect(expected.ok).toBe(true);
+      expect(await renderer.render({ ...input, color })).toEqual(expected);
+    } finally { renderer.dispose(); }
+  });
+
+  it.each(['red;" onclick="alert(1)', 'rgb(1,2,3)" onclick="alert(1)', "rgba(1,2,3)", "hsl(0,1,2)", "url(#fill)", "#12345"])(
+    "rejects unsupported or unsafe SVG color %s", color => {
+      expect(renderInput.safeParse({ ...input, color }).success).toBe(false);
+    },
+  );
   it.each([
     String.raw`x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}`,
     String.raw`\begin{pmatrix}a&b\\c&d\end{pmatrix}`,
@@ -87,12 +163,5 @@ describe("real MathJax → embedded WASM → PNG", () => {
     const renderer = createMathRenderer();
     try { expect((await renderer.render({ ...input, tex })).ok).toBe(true); }
     finally { renderer.dispose(); }
-  });
-  it("handles disable while initialization is pending", async () => {
-    const renderer = createMathRenderer();
-    const task = renderer.render(input);
-    renderer.dispose();
-    expect((await task).ok).toBe(false);
-    expect(renderer.stats().bytes).toBe(0);
   });
 });

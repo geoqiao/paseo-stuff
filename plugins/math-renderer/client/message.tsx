@@ -5,7 +5,8 @@ import { openExternalUrl, useRpc } from "@getpaseo/plugin/client";
 import { copyText, Markdown, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { renderInput, renderMath, type RenderInput } from "../shared/contracts";
-import { parseDocument, type Block, type Inline } from "../shared/markdown";
+import type { Block, Inline } from "../shared/markdown";
+import { parseMessage } from "./transform";
 import { formulaQuery } from "./formula-query";
 
 type PluginTheme = PluginHostProps["theme"];
@@ -152,7 +153,7 @@ function Blocks({ blocks, theme, compact, prefix = "" }: { blocks: Block[]; them
 }
 
 export function MathMessage({ item, theme, layout }: PluginTimelineItemProps<{ text: string }>) {
-  const doc = useMemo(() => parseDocument(item.data.text), [item.data.text]);
+  const doc = useMemo(() => parseMessage(item.data.text), [item.data.text]);
   return <View testID="math-message" style={{ minWidth: 0 }}>
     {!doc ? <Markdown>{item.data.text}</Markdown> :
       <Blocks blocks={doc.blocks} theme={theme} compact={layout.compact} />}

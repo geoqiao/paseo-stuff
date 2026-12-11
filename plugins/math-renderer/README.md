@@ -136,8 +136,8 @@ or wrap the entire reply in a code fence.
 - MathJax base + AMS + boldsymbol only. `\boldsymbol{\mu}` and other bold math
   symbols are supported. Missing glyphs (including many non-Latin text glyphs),
   external resources, custom macros and unsupported commands fall back to source.
-- Host foreground colors currently must be six-digit hex strings. Font size is clamped
-  to 12–28 and image density to 1–3; other accessibility configurations need testing.
+- Host foreground colors may use 3-, 4-, 6- or 8-digit hex or numeric RGB/HSL
+  functions with optional alpha. Font size is clamped to 12–28 and image density to 1–3.
 - PNG output has a LaTeX accessibility label and copy action, but is not semantic MathML
   and does not provide continuous mathematical text selection.
 - Native iOS/Android, the desktop app, full reconnect/disable cycles and sustained
@@ -158,7 +158,8 @@ Paseo's trusted plugin environment is a security sandbox.
 
 Limits include 96,000 characters / 64 formulas per complete source reply, 4,096 characters per formula,
 bounded TeX commands/nesting/rows, 2,400×800 logical pixels / 4 million raster pixels,
-1 MB SVG/PNG, 128 cache entries / 8 MB of image URIs, and at most 16 pending renders.
+1 MB SVG/PNG, 128 cache entries / 8 MB of image URIs, and at most 64 renders waiting
+for WASM initialization. Once initialized, each uncached render runs synchronously.
 These are **not a hard CPU timeout or a strict memory sandbox**. Use trusted inputs;
 adversarial/high-concurrency load remains a beta risk.
 

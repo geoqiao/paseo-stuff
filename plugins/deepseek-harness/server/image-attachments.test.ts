@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, truncate, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -96,6 +96,27 @@ describe("DSH image attachments", () => {
     await truncate(await writeAttachment(), 8 * 1024 * 1024 + 1);
     expect(await materialize()).toBeNull();
     await expect(stat(cacheDirectory())).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("rejects redirected objects and cache roots even after directory checks were shared", async () => {
+    await writeAttachment();
+    const directories = {};
+    const preview = () => materializeDshImage(
+      { hash, mediaType: "image/png" }, home, AbortSignal.timeout(1_000), new Set(), directories,
+    );
+    expect(await preview()).not.toBeNull();
+
+    const objects = join(home, "attachments", "v1", "objects");
+    await rename(objects, objects + "-moved");
+    await symlink(objects + "-moved", objects, "junction");
+    expect(await preview()).toBeNull();
+    await rm(objects);
+    await rename(objects + "-moved", objects);
+
+    const cache = cacheDirectory();
+    await rename(cache, cache + "-moved");
+    await symlink(cache + "-moved", cache, "junction");
+    expect(await preview()).toBeNull();
   });
 
   it("cleans the staged copy when a replay is aborted before publication", async () => {

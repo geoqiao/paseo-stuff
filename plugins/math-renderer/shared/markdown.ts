@@ -229,6 +229,10 @@ function source(t: Token, text: string) {
 }
 function closedFence(t: Token, text: string) {
   if (!t.map || t.map[1] - t.map[0] < 2) return false;
+  // markdown-it excludes a real closer from content but includes it in map.
+  // A marker line in the body (for example, four spaces deep) is not a closer.
+  const contentLines = t.content.split("\n").length - Number(!t.content || t.content.endsWith("\n"));
+  if (contentLines === t.map[1] - t.map[0] - 1) return false;
   const last = text.split("\n")[t.map[1] - 1]?.replace(/^(?:\s*>\s*)+/, "").trim() ?? "";
   // markdown-it only marks fenced content; verify a real closing fence for streaming.
   return last.length >= t.markup.length && last.split("").every(c => c === t.markup[0]);

@@ -113,6 +113,10 @@ ACP SDK `1.4.0`. The plugin probes the CLI version and rejects only releases
 older than `0.1.5-rc.1` or output it cannot parse. Newer releases are accepted
 but untested until listed here; ACP behaviour follows the capabilities DSH
 advertises; resuming against a peer without `session/resume` fails with a clear error.
+The daemon reuses successful version and image configuration probes for up to
+30 seconds with a resolved standard ACP launch. A changed executable, environment
+or home/profile configuration stamp triggers a fresh probe. Custom launch flags,
+unresolved commands and Windows command scripts are probed on each launch.
 
 ## ACP compatibility and limitations
 
@@ -175,7 +179,7 @@ surface operation or source-event references; their payload may be any JSON valu
 Unknown required events still reject the replay. Replacements
 must match the immediately preceding compaction marker; endpoints follow current
 context positions and may have decreasing log sequence numbers. After validating
-the transcript, replay uses the time left to verify PNG, JPEG, GIF and WebP
+the transcript, replay uses a separate one-second budget to verify PNG, JPEG, GIF and WebP
 attachments against their content hashes and produce standalone Markdown
 previews through Paseo's file API. Copies with the matching extension are stored
 in the daemon user's private `~/.paseo-dsh-image-cache`. The cache admits up to

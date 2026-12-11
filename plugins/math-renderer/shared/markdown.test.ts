@@ -94,6 +94,13 @@ describe("conservative Markdown + display math", () => {
     const blocks = parseDocument("[r]: https://example.com\n\n" + math + "\n\n```\ncode")!.blocks;
     expect(blocks.at(-1)).toEqual({ kind: "markdown", text: "```\ncode" });
   });
+  it("keeps an indented marker inside an unfinished math fence as native Markdown", () => {
+    const unfinished = "```math\n$a_1$\n    ```";
+    expect(parseDocument(math + "\n\n" + unfinished)).toEqual({
+      formulas: 1,
+      blocks: [{ kind: "math", tex: "x^2", raw: math }, { kind: "markdown", text: unfinished }],
+    });
+  });
   it.each(["![i](https://example.com/x.png) and $x$", "[file](./a.ts) for $x$", "|$a$|b|\n|-|-|\n|1|2|",
     "<b>hi</b> $x$", "[email](mailto:x@example.com) $x$", "- ![i](https://example.com/x.png)\n- $x$"])("keeps the reply native when an unsupported construct shares a formula block: %s", text => {
     expect(parseDocument(text)).toBeNull();

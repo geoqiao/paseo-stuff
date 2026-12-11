@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import fc from "fast-check";
 import { appendCompactionFixture, writeReplayFixture } from "../tests/replay-fixture";
 import { resolveDshHome } from "./dsh-home";
 import { materializeDshImage } from "./image-attachments";
@@ -38,11 +39,12 @@ const imageBlock = (hash = imageHash) => ({
   attachment: { attachmentId: `sha256:${hash}`, mediaType: "image/png", width: 640, height: 480 },
 });
 
-async function writeImageAttachment(): Promise<string> {
-  const directory = join(home, "attachments", "v1", "objects", imageHash.slice(0, 2));
+async function writeImageAttachment(bytes = imageBytes): Promise<string> {
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const directory = join(home, "attachments", "v1", "objects", hash.slice(0, 2));
   await mkdir(directory, { recursive: true });
-  const path = join(directory, imageHash);
-  await writeFile(path, imageBytes);
+  const path = join(directory, hash);
+  await writeFile(path, bytes);
   return path;
 }
 
@@ -296,6 +298,37 @@ describe("DSH v4 transcript replay", () => {
     },
   );
 
+  it("replays the original transcript through randomized gaps in both compaction rewrites", async () => {
+    await writeReplayFixture(home);
+    const original = await result();
+    expect(original.frames).toHaveLength(6);
+    const auxiliaryTypes = nonTranscriptTypes.filter(type =>
+      type !== "compaction/prune" && type !== "compaction/summary");
+    const noise = fc.oneof(
+      fc.constantFrom(...auxiliaryTypes).map(type => ({ type, data: {} })),
+      fc.tuple(fc.nat(), fc.jsonValue()).map(([id, data]) =>
+        ({ type: "property:extension/" + id, ignorable: true, data })),
+    );
+    const gap = fc.array(noise, { maxLength: 32 });
+    await fc.assert(fc.asyncProperty(gap, gap, async (pruneGap, summaryGap) => {
+      await writeReplayFixture(home, undefined, undefined, rows => {
+        appendCompactionFixture(rows);
+        for (const [type, events] of [["compaction/prune", pruneGap], ["compaction/summary", summaryGap]] as const) {
+          const marker = rows.findIndex(row => row.type === type);
+          rows.splice(marker + 1, 0, ...events.map(event => ({ ...event, time: 0 })));
+        }
+        const sequences = new Map<number, number>();
+        for (const [seq, row] of rows.slice(1).entries()) {
+          if (typeof row.seq === "number") sequences.set(row.seq, seq);
+          row.seq = seq;
+        }
+        const summary = rows.find(row => row.type === "compaction/summary")!;
+        summary.data.shadowedSeqs = summary.data.shadowedSeqs.map((seq: number) => sequences.get(seq));
+      });
+      expect(await result()).toEqual(original);
+    }), { numRuns: 200 });
+  });
+
   it("preserves history when repeated prefix compaction has decreasing endpoint sequences", async () => {
     const appendSecondTurn = (rows: Record<string, any>[]) => {
       const add = (type: string, data: unknown, surfaceOp?: unknown) => rows.push({
@@ -527,7 +560,8 @@ describe("DSH v4 transcript replay", () => {
     const textFrames = await replay();
     await addUserImages(imageBlock(), imageBlock());
     const deadline = new AbortController();
-    vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(new AbortController().signal)
+      .mockReturnValueOnce(deadline.signal);
     const materialize = vi.mocked(materializeDshImage);
     materialize.mockImplementationOnce(async (_attachment, _home, signal) => {
       expect(signal).toBe(deadline.signal);
@@ -541,6 +575,27 @@ describe("DSH v4 transcript replay", () => {
       "[image attachment: image/png, 640×480]", "[image attachment: image/png, 640×480]",
     ]);
     expect(outcome.frames.filter((_frame, index) => index !== 1 && index !== 2)).toEqual(textFrames);
+  });
+
+  it("restores distinct previews even when the transcript search budget expires", async () => {
+    const images = await Promise.all(Array.from({ length: 12 }, async (_, index) => {
+      const bytes = Buffer.concat([imageBytes, Buffer.from([index])]);
+      await writeImageAttachment(bytes);
+      return imageBlock(createHash("sha256").update(bytes).digest("hex"));
+    }));
+    await addUserImages(...images);
+    const textDeadline = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(textDeadline.signal);
+    const materialize = await vi.importActual<typeof import("./image-attachments")>("./image-attachments");
+    vi.mocked(materializeDshImage).mockImplementationOnce((...args) => {
+      textDeadline.abort();
+      return materialize.materializeDshImage(...args);
+    });
+    const outcome = await result();
+    expect(outcome.failure).toBeUndefined();
+    const paths = imagePaths(outcome.frames.map((frame) => (frame as any).params.update));
+    expect(paths).toHaveLength(images.length);
+    expect(new Set(paths).size).toBe(images.length);
   });
 
   it("uses fixed placeholders for unsupported or invalid metadata in assistant and tool output", async () => {

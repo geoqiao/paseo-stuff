@@ -8,18 +8,22 @@ import { pathToFileURL } from "node:url";
 
 // Portable raster formats recognized by the Paseo 0.16.2 file API.
 // SVG is web-only in that release and can contain active content.
-const IMAGE_EXTENSIONS = new Map([
-  ["image/png", "png"],
-  ["image/jpeg", "jpg"],
-  ["image/webp", "webp"],
-  ["image/gif", "gif"],
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+const IMAGE_FORMATS = new Map<string, { extension: string; matches(bytes: Buffer): boolean }>([
+  ["image/png", { extension: "png", matches: bytes => bytes.subarray(0, 8).equals(PNG_SIGNATURE) }],
+  ["image/jpeg", { extension: "jpg", matches: bytes => bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff }],
+  ["image/webp", { extension: "webp", matches: bytes => bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP" }],
+  ["image/gif", { extension: "gif", matches: bytes => ["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6)) }],
 ]);
-const SHA256 = /^[0-9a-f]{64}$/;
+const HASH = "[0-9a-f]{64}";
+const SHA256 = new RegExp(`^${HASH}$`);
+const ATTACHMENT_ID = new RegExp(`^sha256:(${HASH})$`);
 const PREVIEW_FILE = /^[0-9a-f]{64}\.(png|jpg|webp|gif)$/;
 const CACHE_DIRECTORY = ".paseo-dsh-image-cache";
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 const MAX_CACHE_FILES = 128;
+const CACHE_STAT_BATCH = 8;
 const EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 const uid = process.getuid?.();
 const READ_FLAGS = constants.O_RDONLY | (uid === undefined ? 0 : constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -29,16 +33,21 @@ export interface DshImageAttachment {
   mediaType: string;
 }
 
+/** Share canonical roots across one replay, after owner and permission checks. */
+export interface ImageReplayDirectories {
+  objects?: Promise<string>;
+  home?: Promise<string>;
+}
+
 /** Reads the attachment reference carried by a DSH v4 image block. */
 export function readDshImageAttachment(value: unknown): DshImageAttachment | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const attachment = value as Record<string, unknown>;
   const id = attachment.attachmentId;
   const mediaType = attachment.mediaType;
-  if (typeof id !== "string" || !id.startsWith("sha256:")) return null;
-  const hash = id.slice("sha256:".length);
-  if (!SHA256.test(hash) || typeof mediaType !== "string" || !IMAGE_EXTENSIONS.has(mediaType)) return null;
-  return { hash, mediaType };
+  const match = typeof id === "string" && ATTACHMENT_ID.exec(id);
+  return match && typeof mediaType === "string" && IMAGE_FORMATS.has(mediaType)
+    ? { hash: match[1], mediaType } : null;
 }
 
 export async function materializeDshImage(
@@ -46,17 +55,31 @@ export async function materializeDshImage(
   dshHome: string,
   signal: AbortSignal = AbortSignal.timeout(1_000),
   pinned: ReadonlySet<string> = new Set(),
+  directories: ImageReplayDirectories = {},
 ): Promise<string | null> {
-  const extension = IMAGE_EXTENSIONS.get(attachment.mediaType);
-  if (!extension || !SHA256.test(attachment.hash)) return null;
+  const format = IMAGE_FORMATS.get(attachment.mediaType);
+  if (!format || !SHA256.test(attachment.hash)) return null;
   try {
-    const source = join(await attachmentDirectory(dshHome, attachment.hash, signal), attachment.hash);
+    const objects = await (directories.objects ??= attachmentObjects(dshHome, signal));
+    const bucket = join(objects, attachment.hash.slice(0, 2));
+    await checkDirectory(bucket, signal, false);
+    const source = join(bucket, attachment.hash);
     const { bytes, entry } = await readImageFile(source, signal);
     if (createHash("sha256").update(bytes).digest("hex") !== attachment.hash ||
-      !matchesFormat(bytes, extension)) return null;
+      !format.matches(bytes)) return null;
     signal.throwIfAborted();
-    const cache = await resolveCache(signal);
-    const target = join(cache, `${attachment.hash}.${extension}`);
+    const cacheHome = await (directories.home ??= checkedHome(homedir(), signal));
+    signal.throwIfAborted();
+    if (relative(cacheHome, await realpath(cacheHome)) !== "") return null;
+    const cache = join(cacheHome, CACHE_DIRECTORY);
+    signal.throwIfAborted();
+    await mkdir(cache, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    await checkDirectory(cache, signal, true);
+    signal.throwIfAborted();
+    if (relative(cache, await realpath(cache)) !== "") return null;
+    const target = join(cache, `${attachment.hash}.${format.extension}`);
     const release = await lockCache(cache, signal);
     try {
       signal.throwIfAborted();
@@ -95,34 +118,21 @@ export async function materializeDshImage(
   }
 }
 
-async function attachmentDirectory(home: string, hash: string, signal: AbortSignal): Promise<string> {
-  signal.throwIfAborted();
-  let directory = await realpath(home);
-  await checkAncestors(directory, signal);
-  for (const part of ["attachments", "v1", "objects", hash.slice(0, 2)]) {
+async function attachmentObjects(home: string, signal: AbortSignal): Promise<string> {
+  let directory = await checkedHome(home, signal);
+  for (const part of ["attachments", "v1", "objects"]) {
     directory = join(directory, part);
     await checkDirectory(directory, signal, false);
   }
   return directory;
 }
 
-async function resolveCache(signal: AbortSignal): Promise<string> {
+async function checkedHome(path: string, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted();
-  const home = await realpath(homedir());
-  await checkAncestors(home, signal);
-  const cache = join(home, CACHE_DIRECTORY);
-  signal.throwIfAborted();
-  await mkdir(cache, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "EEXIST") throw error;
-  });
-  await checkDirectory(cache, signal, true);
-  return cache;
-}
-
-async function checkAncestors(path: string, signal: AbortSignal): Promise<void> {
-  for (let directory = path; ; directory = dirname(directory)) {
-    await checkDirectory(directory, signal, false, directory !== path);
-    if (dirname(directory) === directory) return;
+  const home = await realpath(path);
+  for (let directory = home; ; directory = dirname(directory)) {
+    await checkDirectory(directory, signal, false, directory !== home);
+    if (dirname(directory) === directory) return home;
   }
 }
 
@@ -173,16 +183,6 @@ async function readImageFile(
 function sameFile(before: BigIntStats, after: BigIntStats): boolean {
   return after.isFile() && before.dev === after.dev && before.ino === after.ino &&
     before.size === after.size && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs;
-}
-
-function matchesFormat(bytes: Buffer, extension: string): boolean {
-  switch (extension) {
-    case "png": return bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"));
-    case "jpg": return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-    case "gif": return ["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6));
-    case "webp": return bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
-    default: return false;
-  }
 }
 
 /** Serialize admission even when two daemons use the same OS profile. */
@@ -248,21 +248,29 @@ async function makeCacheRoom(
   const entries: { path: string; size: number; mtime: number }[] = [];
   const expiry = Date.now() - EXPIRY_MS;
   let total = 0;
-  for (const name of names) {
+  // Hold the lock throughout admission. Batch metadata reads so a replay
+  // doesn't need a serial filesystem round trip for every cached preview.
+  for (let offset = 0; offset < names.length; offset += CACHE_STAT_BATCH) {
     signal.throwIfAborted();
-    if (name.startsWith(".lock-") && ownerExited(name.slice(".lock-".length))) {
-      await rm(join(cache, name), { recursive: true, force: true });
+    const batch = await Promise.all(names.slice(offset, offset + CACHE_STAT_BATCH).map(async name => {
+      const path = join(cache, name);
+      return { name, path, info: PREVIEW_FILE.test(name) ? await lstat(path) : undefined };
+    }));
+    for (const { name, path, info } of batch) {
+      signal.throwIfAborted();
+      if (!info) {
+        if (name.startsWith(".lock-") && ownerExited(name.slice(".lock-".length))) {
+          await rm(path, { recursive: true, force: true });
+        }
+        continue;
+      }
+      if (path === target || !pinned.has(path) && (info.mtimeMs < expiry || !info.isFile())) {
+        await unlink(path);
+        continue;
+      }
+      entries.push({ path, size: info.size, mtime: info.mtimeMs });
+      total += info.size;
     }
-    if (!PREVIEW_FILE.test(name)) continue;
-    const path = join(cache, name);
-    const info = await lstat(path);
-    signal.throwIfAborted();
-    if (path === target || !pinned.has(path) && (info.mtimeMs < expiry || !info.isFile())) {
-      await unlink(path);
-      continue;
-    }
-    entries.push({ path, size: info.size, mtime: info.mtimeMs });
-    total += info.size;
   }
   let count = entries.length;
   for (const entry of entries.sort((a, b) => a.mtime - b.mtime)) {

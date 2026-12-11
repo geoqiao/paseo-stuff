@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as markdown from "../shared/markdown";
 import { parseDocument, type Block, type Inline } from "../shared/markdown";
-import { transformMessage } from "../client/transform";
+import { parseMessage, transformMessage } from "../client/transform";
 import { createMathRenderer } from "../server/render";
 
 // Synthetic model output captured from a real local Paseo 0.8.0 acceptance session.
@@ -15,6 +16,19 @@ function inlineFormulas(blocks: Block[]): string[] {
   return blocks.flatMap(block => "inline" in block ? walk(block.inline) : "children" in block ? inlineFormulas(block.children) : []);
 }
 describe("live-session regressions", () => {
+  it("reuses prepared blocks while round-tripping the original v1 payload", () => {
+    const text = "A unique cached reply with $x^2$.";
+    const parse = vi.spyOn(markdown, "parseDocument");
+    try {
+      const result = transformMessage({ item: { type: "assistant_message", text }, phase: "complete" });
+      const data = JSON.parse(JSON.stringify(result?.items[0].data));
+      expect(data).toEqual({ text });
+      expect(parseMessage(data.text)?.formulas).toBe(1);
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(parseMessage("$$z^2$$")?.formulas).toBe(1);
+      expect(parse).toHaveBeenCalledTimes(2);
+    } finally { parse.mockRestore(); }
+  });
   it("typesets a multivariate normal density with bold Greek symbols, preserving source", async () => {
     const text = String.raw`$$
 p(\mathbf{x}\mid\boldsymbol{\mu},\Sigma)

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import fc from "fast-check";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,9 +10,11 @@ import type {
 } from "@getpaseo/plugin/server/acp";
 import {
   assertSupportedNodeVersion,
+  compareSemver,
   createAcpCompatibilityStream,
   extractDshVersion,
   isSupportedDshVersion,
+  parseSemver,
   redactDiagnostic,
   type AcpStreamOwner,
 } from "./dsh-compatibility";
@@ -110,7 +113,93 @@ async function handshake(
   return { managed, writer, reader };
 }
 
+const runs = { numRuns: 200 };
+const numericIdentifier = fc.oneof(
+  fc.nat().map(String),
+  fc.bigInt({ min: 0n, max: 10n ** 320n }).map(String),
+);
+const prereleaseIdentifier = fc.oneof(numericIdentifier, fc.stringMatching(/^r[0-9A-Za-z-]{0,10}$/));
+const prerelease = fc.array(prereleaseIdentifier, { maxLength: 4 })
+  .map(parts => parts.length ? "-" + parts.join(".") : "");
+const build = fc.stringMatching(/^\+[0-9A-Za-z-]{1,10}$/);
+const core = fc.tuple(numericIdentifier, numericIdentifier, numericIdentifier)
+  .map(parts => parts.join("."));
+const version = fc.tuple(core, prerelease, build).map(parts => parts.join(""));
+
+it.each([
+  ["9007199254740992.0.0", "9007199254740993.0.0"],
+  ["1.0.0-rc.9007199254740992", "1.0.0-rc.9007199254740993"],
+])("compares %s below %s without losing integer precision", (a, b) => {
+  expect(compareSemver(parseSemver(a)!, parseSemver(b)!)).toBeLessThan(0);
+});
+
+it("orders SemVer triples and compares adjacent long numeric identifiers exactly", () => {
+  const sameCore = fc.tuple(core, prerelease, prerelease, prerelease, build)
+    .map(([base, a, b, c, metadata]) => [base + a + metadata, base + b, base + c]);
+  const triple = fc.oneof(fc.tuple(version, version, version), sameCore);
+  const nearPrecisionLimit = fc.nat(100).map(offset => 2n ** 53n + BigInt(offset));
+  fc.assert(fc.property(triple, nearPrecisionLimit, ([a, b, c], n) => {
+    const compare = (x: string, y: string) => Math.sign(compareSemver(parseSemver(x)!, parseSemver(y)!));
+    for (const [x, y] of [[a, b], [b, c], [a, c]]) {
+      expect(compare(x, x)).toBe(0);
+      expect(compare(x, y) + compare(y, x)).toBe(0);
+    }
+    for (const [x, y, z] of [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]]) {
+      if (compare(x, y) <= 0 && compare(y, z) <= 0) expect(compare(x, z)).toBeLessThanOrEqual(0);
+    }
+    expect(compare(a, a.split("+")[0])).toBe(0);
+    expect(compare(n + ".0.0", (n + 1n) + ".0.0")).toBe(-1);
+    expect(compare("1.0.0-rc." + n, "1.0.0-rc." + (n + 1n))).toBe(-1);
+  }), runs);
+});
+
 describe("DeepSeek ACP compatibility stream", () => {
+  it("round-trips the default reasoning alias through randomized option collisions", async () => {
+    const baseAlias = "__dsh_provider_default__";
+    const values = fc.tuple(
+      fc.nat(12),
+      fc.uniqueArray(fc.string({ unit: "binary", minLength: 1, maxLength: 16 }), { maxLength: 12 }),
+    ).chain(([suffixes, extras]) => {
+      const suffixValues = Array.from({ length: suffixes }, (_, i) => baseAlias + "_" + (i + 1));
+      const occupied = [...new Set(["", baseAlias, ...suffixValues, ...extras])];
+      return fc.shuffledSubarray(occupied, { minLength: occupied.length });
+    });
+    await fc.assert(fc.asyncProperty(values, fc.nat(), fc.boolean(), async (original, pivot, grouped) => {
+      const entries = original.map(value => ({ value, name: "Effort " + value }));
+      const split = 1 + (pivot % (entries.length - 1));
+      const options = grouped ? [
+        { group: "first", name: "First", options: entries.slice(0, split) },
+        { group: "second", name: "Second", options: entries.slice(split) },
+      ] : entries;
+      const control = { id: "reasoning_effort", type: "select", currentValue: "", options };
+      const transport = memoryTransport();
+      const { managed, reader, writer } = await handshake(transport, {});
+      const sessionId = "property-session";
+      try {
+        await writer.write(frame({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd: "/workspace", mcpServers: [] } }));
+        transport.input.enqueue(frame({ jsonrpc: "2.0", id: 2, result: { sessionId, configOptions: [control] } }));
+        const response = await readMessage(reader) as { result: { configOptions: (typeof control)[] } };
+        const projected = response.result.configOptions[0];
+        const alias = projected.currentValue;
+        expect(alias).toBeTruthy();
+        expect(original).not.toContain(alias);
+        const replaceDefault = (entry: (typeof entries)[number]) =>
+          entry.value === "" ? { ...entry, value: alias } : entry;
+        expect(projected.options).toEqual(options.map(option => "options" in option
+          ? { ...option, options: option.options.map(replaceDefault) }
+          : replaceDefault(option)));
+        for (const [id, value, expected] of [[3, alias, ""], [4, baseAlias, baseAlias]] as const) {
+          const request = { jsonrpc: "2.0", id, method: "session/set_config_option",
+            params: { sessionId, configId: control.id, value, _meta: { preserve: true } } };
+          await writer.write(frame(request));
+          expect(transport.writes.at(-1)).toEqual({ ...request, params: { ...request.params, value: expected } });
+        }
+      } finally {
+        await managed.close();
+      }
+    }), runs);
+  });
+
   it.each(["session/new", "session/load", "session/resume", "native load"])(
     "round-trips provider default and refreshes session controls after %s",
     async (openMethod) => {
