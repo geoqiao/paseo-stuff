@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, open, opendir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, open, opendir, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -536,9 +536,11 @@ describe("DSH v4 transcript replay", () => {
   it.each(["no images", "same image", "different images", "preview removed", "warm cache"] as const)(
     "reuses only verified same-replay previews with identical frames: %s",
     async (scenario) => {
-      const firstSource = await writeImageAttachment();
       const secondBytes = Buffer.concat([imageBytes, Buffer.from([1])]);
-      const secondSource = await writeImageAttachment(secondBytes);
+      const sources = new Set([
+        await realpath(await writeImageAttachment()),
+        await realpath(await writeImageAttachment(secondBytes)),
+      ]);
       const secondHash = createHash("sha256").update(secondBytes).digest("hex");
       const cache = join(home, ".paseo-dsh-image-cache");
       const materialize = vi.mocked(materializeDshImage);
@@ -560,7 +562,7 @@ describe("DSH v4 transcript replay", () => {
         const outcome = await result();
         expect(outcome.failure).toBeUndefined();
         const sourceReads = vi.mocked(open).mock.calls.filter(([path]) =>
-          typeof path === "string" && [firstSource, secondSource].some((source) => path.endsWith(source))).length;
+          typeof path === "string" && sources.has(path)).length;
         const paths = imagePaths(outcome.frames.map((frame) => (frame as any).params.update));
         return { frames: outcome.frames, sourceReads, previews: await Promise.all(paths.map((path) => readFile(path))) };
       };
