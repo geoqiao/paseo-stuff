@@ -288,7 +288,7 @@ npm package. The `paseo-plugin.json` in the Git source retains those build steps
 To install the pinned Git prerelease instead, run:
 
 ~~~sh
-paseo plugin add git:geoqiao/paseo-stuff:plugins/deepseek-harness --ref deepseek-harness-v0.1.0-beta.25 --host <your-host>
+paseo plugin add git:geoqiao/paseo-stuff:plugins/deepseek-harness --ref deepseek-harness-v0.1.0-beta.26 --host <your-host>
 paseo plugin ls --host <your-host>
 ~~~
 
@@ -306,9 +306,11 @@ The source manifest requires `>=0.11.0`, the first release whose SDK supplies
 the resolved launch, the process helpers, provider `status()` and usage
 sources. Under Paseo's requirements contract, a minimum-only range admits
 0.11.0 and every later release, including prereleases and future breaking
-releases. For beta.25, typecheck, lint and all 335 tests pass with the pinned
-0.11.4 SDK and the no-save 0.16.2 SDK. The package loads in an isolated
-Paseo 0.16.2 daemon with official DSH 0.2.2-rc.5. The official CLI rejects
+releases. For beta.26, typecheck, lint and all 350 tests pass with the pinned
+0.11.4 SDK and the no-save 0.16.2 and 0.21.5 SDKs. Isolated Paseo 0.21.5
+daemons with official DSH 0.2.2-rc.5 and 0.3.0-rc.3 retained file confirmations
+and image results across reloads with a loopback model. Fresh provider
+processes replayed both sessions. DSH 0.2.2-rc.5 rejects
 duplicate session IDs across projects before the plugin can display their
 history. The beta.24 package passed new-session
 and reload checks with system instructions on an isolated macOS Paseo 0.16.2

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0-beta.26 — 2026-12-17
+
+- On Paseo 0.17.0 and later, show shell commands, text file reads, searches
+  and fetched URLs in native tool rows during live sessions and history replay.
+  Earlier versions and unknown tools keep their standard rows.
+  [#88](https://github.com/geoqiao/paseo-stuff/pull/88)
+- Keep raw input and output from the start for `write`, `edit` and `read_image`
+  so Paseo retains file confirmations, images and descriptions when merging
+  updates. History replay shows image previews separately.
+  [#89](https://github.com/geoqiao/paseo-stuff/pull/89)
+
 ## 0.1.0-beta.25 — 2026-12-13
 
 - Resolve relative DSH_HOME before launch so the CLI and local history replay
