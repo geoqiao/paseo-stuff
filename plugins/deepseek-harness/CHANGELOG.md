@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.27 — 2026-12-18
+
+- Add the DeepSeek whale icon for the Paseo plugin gallery and web catalog.
+  [#92](https://github.com/geoqiao/paseo-stuff/pull/92)
+
 ## 0.1.0-beta.26 — 2026-12-17
 
 - On Paseo 0.17.0 and later, show shell commands, text file reads, searches
