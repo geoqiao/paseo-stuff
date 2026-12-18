@@ -1,5 +1,6 @@
 {
   "id": "deepseek-harness",
+  "icon": "icon.png",
   "requirements": {
     "paseo": ">=0.11.0"
   },

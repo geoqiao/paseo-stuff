@@ -458,6 +458,9 @@ and acceptance into the community catalog are separate actions.
 
 ## License
 
+See [third-party notices](THIRD_PARTY.md) for the DeepSeek whale used in the
+Paseo plugin listing.
+
 MIT. DeepSeek Harness and its official packages remain under their own
 licenses.
 
