@@ -167,7 +167,9 @@ describe("DSH v4 transcript replay", () => {
   });
 
   it.each([
-    ["bash", { command: "cat note" }, "shell"], ["read", { file_path: "note.txt" }, "read"],
+    ["bash", { command: "cat note" }, "shell"],
+    ["pwsh", { command: "Get-Content note.txt", description: "Read the note", workdir: "C:\\workspace" }, "shell"],
+    ["read", { file_path: "note.txt" }, "read"],
     ["grep", { pattern: "needle" }, "search"], ["glob", { pattern: "*.txt" }, "search"],
     ["web_search", { queries: ["needle"] }, "search"], ["web_fetch", { url: "https://example.com" }, "fetch"],
     ["write", { file_path: "note.txt", content: "new" }, undefined],
@@ -191,7 +193,11 @@ describe("DSH v4 transcript replay", () => {
       id: call.toolCallId, title: call.title, kind: call.kind, input: call.rawInput,
       status: result.status, output: result.rawOutput, locations: [],
     };
-    expect(dshToolCallDetail(snapshot)?.type).toBe(detailType);
+    const detail = dshToolCallDetail(snapshot);
+    expect(detail?.type).toBe(detailType);
+    if (name === "pwsh") {
+      expect(detail).toEqual({ type: "shell", command: input.command, cwd: input.workdir, output: text });
+    }
   });
 
   it.each([
