@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0-beta.28 — 2026-12-21
+
+- On Paseo 0.17.0 and later, show Windows PowerShell commands and their text
+  output in native shell rows during live sessions and history replay. Thanks
+  to avgnerd for diagnosing the issue and proposing the fix.
+  [#96](https://github.com/geoqiao/paseo-stuff/pull/96)
+- Explain how to resolve DSH launch failures, preserve mixed tool output, and
+  show live image previews alongside their tool results.
+  [#94](https://github.com/geoqiao/paseo-stuff/pull/94)
+
 ## 0.1.0-beta.27 — 2026-12-18
 
 - Add the DeepSeek whale icon for the Paseo plugin gallery and web catalog.
