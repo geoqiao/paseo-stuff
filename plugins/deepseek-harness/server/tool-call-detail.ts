@@ -24,13 +24,8 @@ export type DshToolCallSnapshot = AcpToolCallSnapshot & {
 const DETAIL_BUILDERS: Readonly<
   Record<string, (input: Fields, text: string | undefined) => ProviderToolCallDetail | undefined>
 > = {
-  bash: (input, text) =>
-    withString(input.command, (command) => ({
-      type: "shell",
-      command,
-      cwd: optionalString(input.workdir),
-      output: text,
-    })),
+  bash: shellDetail,
+  pwsh: shellDetail,
   read: (input, text) =>
     withString(input.file_path, (filePath) => ({
       type: "read",
@@ -106,6 +101,15 @@ function searchDetail(
     toolName,
     content: text,
     filePaths: typeof input.path === "string" ? [input.path] : undefined,
+  }));
+}
+
+function shellDetail(input: Fields, text: string | undefined): ProviderToolCallDetail | undefined {
+  return withString(input.command, (command) => ({
+    type: "shell",
+    command,
+    cwd: optionalString(input.workdir),
+    output: text,
   }));
 }
 

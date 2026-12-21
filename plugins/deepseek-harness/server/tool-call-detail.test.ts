@@ -118,9 +118,15 @@ it("keeps raw results with vendor metadata", () => {
   assert.equal(present(call), call);
 });
 
-it("leaves running calls raw so a mixed result can replace them", () => {
-  const start: DshToolCallSnapshot = { ...dshCall("read", { file_path: "image.png" }), status: "in_progress" };
-  const content = [{ type: "content", content: { type: "image", mimeType: "image/png", data: "AA==" } }];
+it.each([
+  ["read", { file_path: "image.png" }],
+  ["pwsh", { command: "Get-Location", description: "Show current working directory" }],
+] as const)("leaves running %s calls raw so a mixed result can replace them", (name, input) => {
+  const start: DshToolCallSnapshot = { ...dshCall(name, input), status: "in_progress" };
+  const content: DshToolCallSnapshot["output"][] = [
+    { type: "content", content: { type: "text", text: "Output" } },
+    { type: "content", content: { type: "image", mimeType: "image/png", data: "AA==" } },
+  ];
   const live: DshToolCallSnapshot = { ...start, status: "completed", content, output: { content } };
   const replay = { ...live, output: { content: [{ type: "content", content: { type: "text", text: "[image]" } }], imageCount: 1 } };
   for (const call of [start, live, replay]) assert.equal(present(call), call);

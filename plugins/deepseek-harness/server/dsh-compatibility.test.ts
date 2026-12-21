@@ -19,6 +19,7 @@ import {
   redactDiagnostic,
   type AcpStreamOwner,
 } from "./dsh-compatibility";
+import { dshToolCallTransformer, type DshToolCallSnapshot } from "./tool-call-detail";
 
 interface MemoryTransport {
   source: AcpStream;
@@ -72,6 +73,56 @@ async function readMessage(
   }
   return result.value;
 }
+
+// DSH's published dsh-tool-pwsh renderer returns text blocks. A nonzero
+// process exit still completes the ACP call. Tool errors use "failed".
+it.each([
+  ["success", "completed", {}, "hello\r\n"],
+  ["nonzero exit", "completed", {}, "[stderr]\nfailed\r\n[exit code: 1]"],
+  ["tool failure", "failed", {}, "PowerShell could not start"],
+  ["background job", "completed", { run_in_background: true }, "started background job job-1"],
+  ["timeout promotion", "completed", { timeoutMs: 1000 },
+    "hello\r\n[still running after 1000ms; moved to background job job-1]"],
+] as const)("shows live pwsh %s as a shell row", async (_case, status, options, output) => {
+  const transport = memoryTransport();
+  const { managed, reader } = await handshake(transport, {});
+  const command = "Get-Location";
+  const workdir = "C:\\workspace";
+  const rawInput = { command, description: "Show current working directory", workdir, ...options };
+  const content = [{ type: "content", content: { type: "text", text: output } }];
+  const start = {
+    sessionUpdate: "tool_call", toolCallId: "pwsh-1", title: "pwsh", kind: "other",
+    status: "in_progress", rawInput,
+  } as const;
+  const finish = { sessionUpdate: "tool_call_update", toolCallId: start.toolCallId, status, content };
+  try {
+    for (const update of [start, finish]) {
+      transport.input.enqueue(frame({
+        jsonrpc: "2.0", method: "session/update", params: { sessionId: "native-1", update },
+      }));
+    }
+    const started = await readMessage(reader) as { params: { update: typeof start } };
+    const finished = await readMessage(reader) as {
+      params: { update: typeof finish & { rawOutput: { content: typeof content } } };
+    };
+    expect(started.params.update).toEqual(start);
+    expect(finished.params.update).toEqual({ ...finish, rawOutput: { content } });
+    const call: DshToolCallSnapshot = {
+      id: started.params.update.toolCallId, title: started.params.update.title,
+      kind: started.params.update.kind, input: started.params.update.rawInput,
+      status: started.params.update.status, output: null, locations: [],
+    };
+    const present = dshToolCallTransformer.toolCall!;
+    expect(present(call, { sessionId: "native-1" })).toBe(call);
+    expect(present({
+      ...call, status: finished.params.update.status, output: finished.params.update.rawOutput,
+    }, { sessionId: "native-1" })).toMatchObject({
+      detail: { type: "shell", command, cwd: workdir, output },
+    });
+  } finally {
+    await managed.close();
+  }
+});
 
 it("keeps live tool image data and emits the same preview surface as replay", async () => {
   const home = await mkdtemp(join(tmpdir(), "dsh-live-image-"));
