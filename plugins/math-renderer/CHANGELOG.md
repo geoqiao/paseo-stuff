@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1-beta.11 — 2026-12-29
+
+- Add Geo Qiao’s website to npm author metadata and link to the Paseo guide
+  from the package README. [#98](https://github.com/geoqiao/paseo-stuff/pull/98)
+
 ## 0.1.0-beta.11 — 2026-12-13
 
 - Keep shell variables and inline code readable next to formulas. Render multiline display formulas with a TeX row break followed by a literal closing bracket, and keep empty `math` fences as Markdown or code. [#78](https://github.com/geoqiao/paseo-stuff/pull/78) [#83](https://github.com/geoqiao/paseo-stuff/pull/83)
