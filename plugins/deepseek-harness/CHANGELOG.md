@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1-beta.28 — 2026-12-29
+
+- Add Geo Qiao’s website to npm author metadata and link to the Paseo guide
+  from the package README. [#98](https://github.com/geoqiao/paseo-stuff/pull/98)
+
 ## 0.1.0-beta.28 — 2026-12-21
 
 - On Paseo 0.17.0 and later, show Windows PowerShell commands and their text
