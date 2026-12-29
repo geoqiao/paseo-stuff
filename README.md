@@ -112,7 +112,7 @@ remain available to existing installations.
 ## Guides and project links
 
 [Paseo setup and usage guide (中文)](https://geoqiao.me/blog/paseo-guide/) ·
-[Project page](https://geoqiao.me/projects/paseo-stuff/) ·
+[Geo Qiao](https://geoqiao.me) ·
 [Multi-agent profile workflow](https://geoqiao.me/blog/how-i-use-paseo/) ·
 [Orca vs Paseo](https://geoqiao.me/blog/how-i-use-orca/)
 
