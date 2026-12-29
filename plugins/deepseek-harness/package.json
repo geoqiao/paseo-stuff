@@ -2,6 +2,10 @@
   "name": "paseo-deepseek-harness",
   "version": "0.1.0-beta.28",
   "description": "DeepSeek Harness through its official ACP profile for Paseo 0.11 and later.",
+  "author": {
+    "name": "Geo Qiao",
+    "url": "https://geoqiao.me"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/geoqiao/paseo-stuff.git",

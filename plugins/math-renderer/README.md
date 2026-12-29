@@ -212,3 +212,5 @@ retain their licenses. See [THIRD_PARTY.md](THIRD_PARTY.md), `third-party/`, and
 
 Thanks to everyone who contributed to Math Renderer or reported an issue.
 [Contributors & Thanks](https://github.com/geoqiao/paseo-stuff#contributors--thanks)
+
+Author & guides: [Geo Qiao](https://geoqiao.me) · [Paseo Guide](https://geoqiao.me/blog/paseo-guide/)

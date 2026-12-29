@@ -4,7 +4,10 @@
   "type": "module",
   "description": "Render block and inline LaTeX in completed Paseo replies while other Markdown stays native, with source viewing, copying and native-reply mode. Experimental beta for Paseo 0.13 or newer.",
   "license": "MIT",
-  "author": "geoqiao",
+  "author": {
+    "name": "Geo Qiao",
+    "url": "https://geoqiao.me"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/geoqiao/paseo-stuff.git",

@@ -480,3 +480,5 @@ licenses.
 
 Thanks to everyone who contributed to DeepSeek Harness or reported an issue.
 [Contributors & Thanks](https://github.com/geoqiao/paseo-stuff#contributors--thanks)
+
+Author & guides: [Geo Qiao](https://geoqiao.me) · [Paseo Guide](https://geoqiao.me/blog/paseo-guide/)
