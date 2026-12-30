@@ -4,6 +4,9 @@ Two maintained plugins for [Paseo](https://paseo.sh). DeepSeek Harness runs
 DeepSeek coding agents in Paseo, and Math Renderer typesets LaTeX in chat.
 [Contributing](#contributing) · [Contributors & Thanks](#contributors--thanks)
 
+> **Guides & Field Notes:** [Paseo Complete Setup & Usage Guide (中文)](https://geoqiao.me/blog/paseo-guide/) · [Paseo vs Orca Workflow Notes (中文)](https://geoqiao.me/blog/paseo-vs-orca/)
+> **Author:** [Geo Qiao (@geoqiao)](https://geoqiao.me)
+
 ## Install
 
 Review the source before enabling plugins on the intended daemon. Paseo plugins
