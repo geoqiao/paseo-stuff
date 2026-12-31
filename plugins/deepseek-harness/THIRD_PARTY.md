@@ -1,6 +1,6 @@
 # Third-party notices
 
-`icon.png` uses the DeepSeek whale from the [DeepSeek Harness web favicon](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/apps/web/public/favicon.svg). The whale was rendered in DeepSeek blue (`#4D6BFE`) on a transparent square canvas. DeepSeek owns the mark. DeepSeek Harness for Paseo is a community plugin.
+`icon.png` and `icon.svg` both use the DeepSeek whale from the [DeepSeek Harness web favicon](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/apps/web/public/favicon.svg). `icon.png` is rendered in DeepSeek blue (`#4D6BFE`) on a transparent square canvas for plugin listings, and `icon.svg` uses monochrome `fill="currentColor"` for runtime provider and Usage surfaces. DeepSeek owns the mark. DeepSeek Harness for Paseo is a community plugin.
 
 [Upstream license](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/LICENSE)
 

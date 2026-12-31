@@ -680,7 +680,12 @@ describe.sequential("DeepSeek Harness provider", () => {
     ) as { files: string[] };
     expect(typeof icon).toBe("string");
     expect(pkg.files).toContain(icon);
-    expect((await readFile(join(root, icon as string))).length).toBeGreaterThan(0);
+    const svg = await readFile(join(root, icon as string), "utf8");
+    expect(svg.length).toBeGreaterThan(0);
+    expect(svg).toMatch(/^\s*<svg(?:\s|>)/);
+    expect(svg).toContain('fill="currentColor"');
+    expect(svg).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(svg).not.toMatch(/<(?:script|style|foreignObject)\b/i);
   });
 
   it("discovers catalog values, runs turns, preserves tool tails, and resumes without replay", async () => {
