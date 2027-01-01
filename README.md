@@ -4,6 +4,8 @@ Two maintained plugins for [Paseo](https://paseo.sh). DeepSeek Harness runs
 DeepSeek coding agents in Paseo, and Math Renderer typesets LaTeX in chat.
 [Contributing](#contributing) · [Contributors & Thanks](#contributors--thanks)
 
+The latest verified combination is **Paseo 0.23.2 + DSH 0.4.0-rc.2** on the macOS web client. This verification did not cover mobile or live Windows clients. DeepSeek Harness continues to use the official ACP integration. Third-party ACP adapters are outside the current support plan.
+
 > **Guides & Field Notes:** [Paseo Complete Setup & Usage Guide (中文)](https://geoqiao.me/blog/paseo-guide/) · [Paseo vs Orca Workflow Notes (中文)](https://geoqiao.me/blog/paseo-vs-orca/)
 > **Author:** [Geo Qiao (@geoqiao)](https://geoqiao.me)
 
@@ -46,7 +48,7 @@ retrying the registry install. [Upstream fix](https://github.com/getpaseo/paseo/
 [Open an issue](https://github.com/geoqiao/paseo-stuff/issues/new) with the
 affected plugin, Paseo app and daemon versions, and steps to reproduce.
 For pull requests, follow the [development rules](AGENTS.md) and run the
-checks from the affected plugin directory. Each plugin installs independently.
+checks from the affected plugin directory. Each plugin installs independently. The existing npm workflow is the package-publishing exception because releases use `npm publish`.
 
 ```sh
 npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
@@ -58,8 +60,7 @@ after installing dependencies and before `npm run check`.
 
 CI tests both maintained plugins on Node.js 22 and 24, checks their packed
 artifacts in a Paseo daemon, and exercises the real Windows DSH launcher.
-The [maintenance guide](.github/maintenance/README.md) records the daily checks
-and release boundaries.
+Maintenance uses repository event notifications and read-only upstream checks at 09:00 Asia/Shanghai on Mondays and Thursdays. The November automation's merge and release authorizations are revoked. Merges and releases require explicit authorization. See the [maintenance guide](.github/maintenance/README.md).
 
 ### Releases and registry
 
