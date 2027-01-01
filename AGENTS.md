@@ -3,13 +3,13 @@
 ## Scope and layout
 
 - Maintain DeepSeek Harness (DSH) and Math Renderer under `plugins/deepseek-harness/` and `plugins/math-renderer/`. Readable Agent Activity is retired. Preserve its source, license, ID and release history for existing installations.
-- Keep each plugin independently installable from its subdirectory. Use npm and its local lockfile. Keep client and daemon entries in `index.client.tsx` and `index.server.ts`, with their implementations under `client/` and `server/`.
+- Keep each plugin independently installable from its subdirectory. Use npm and its local lockfile. The existing npm workflow is the package-publishing exception because releases use `npm publish`. Keep client and daemon entries in `index.client.tsx` and `index.server.ts`, with their implementations under `client/` and `server/`.
 - Preserve upstream licenses and exact provenance for vendored fixtures. Keep generated bundles, dependencies, credentials, host configuration and personal conversations out of commits.
 
 ## Paseo plugin contracts
 
-- The stable verification target is Paseo app/daemon 0.16.2. Keep SDK devDependencies pinned to 0.11.4 for DSH and 0.13.2 for Math Renderer. Install target SDKs without saving for verification. Move the target after checking each new stable release. Record prerelease checks separately.
-- Track the newest official DSH release across npm `latest` and `next`. The verified CLI is 0.2.2-rc.5 and requires Node >=24.9.0. Test each release before listing it as verified.
+- The latest verified combination is Paseo 0.23.2 and DSH 0.4.0-rc.2 on the macOS web client. The verification did not cover mobile or live Windows clients. Keep SDK devDependencies pinned to 0.11.4 for DSH and 0.13.2 for Math Renderer. Install target SDKs without saving for verification. Move the target after checking each new stable release. Record prerelease checks separately.
+- Track official DSH releases across npm `latest` and `next`. Test each release before listing it as verified. Keep the official ACP integration and avoid migrating to third-party ACP adapters.
 - Declare `requirements.paseo` as a minimum (`>=`). Raise it when adopting an API that requires a newer version or after a support decision. Reserve upper bounds for known incompatibilities.
 - Fetch https://paseo.sh/llms.txt and the version-matching plugin reference before adopting unfamiliar APIs. Use public SDK modules only. Keep usage, provider and lifecycle contributions within documented contracts.
 - Keep transforms deterministic and JSON-safe. Preserve source information and stable item identity. Document and test compatibility gaps. Math Renderer supports Paseo 0.13 and later. Use React Native and host UI, follow host chat display preferences and preserve native streaming.
@@ -22,7 +22,7 @@
 
 ## Maintenance
 
-- See the [maintenance guide](.github/maintenance/README.md) for the active Orca automations, maintenance scope, detector and authorization boundaries.
+- Use repository event notifications and read-only upstream checks at 09:00 Asia/Shanghai on Mondays and Thursdays. The November automation's merge and release authorizations are revoked. Get explicit authorization for any merge or release. See the [maintenance guide](.github/maintenance/README.md) for scope and the detector.
 
 ## Verification
 
